@@ -587,16 +587,17 @@ couldBeConstructorName =
 -}
 importsByAlias : List ImportIndex -> Dict String (List ModuleId)
 importsByAlias imports =
-    List.foldl
+    List.foldr
         (\import_ acc ->
             case import_.alias_ of
                 Just alias ->
-                    case Dict.get alias acc of
-                        Just modules ->
-                            Dict.insert alias (modules ++ [ import_.moduleId ]) acc
-
-                        Nothing ->
-                            Dict.insert alias [ import_.moduleId ] acc
+                    let
+                        modules : List ModuleId
+                        modules =
+                            Dict.get alias acc
+                                |> Maybe.withDefault []
+                    in
+                    Dict.insert alias (import_.moduleId :: modules) acc
 
                 Nothing ->
                     acc
