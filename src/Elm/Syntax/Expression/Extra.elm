@@ -5,7 +5,6 @@ import Elm.Syntax.ModuleName exposing (ModuleName)
 import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Pattern.Extra
 import Elm.TypeInference.Type exposing (VarName)
-import List.ExtraExtra
 import Set exposing (Set)
 
 
@@ -22,7 +21,7 @@ Useful for binding-group SCC logic later.
 -}
 referencedNames : Node Expression -> List ( Maybe ModuleName, VarName )
 referencedNames expression =
-    referencedNamesIn Set.empty expression
+    referencedNamesIn Set.empty [ expression ] []
 
 
 {-| Like `referencedNames`, but excludes unqualified names bound by an enclosing
@@ -32,134 +31,159 @@ This is important for binding-group logic: a locally shadowed name must not
 create a dependency on outer declaration of the same name.
 
 -}
-referencedNamesIn : Set VarName -> Node Expression -> List ( Maybe ModuleName, VarName )
-referencedNamesIn bound (Node _ expression) =
-    case expression of
-        FunctionOrValue moduleName varName ->
-            case moduleName of
-                [] ->
-                    if Set.member varName bound then
-                        []
+referencedNamesIn : Set VarName -> List (Node Expression) -> List ( Maybe ModuleName, VarName ) -> List ( Maybe ModuleName, VarName )
+referencedNamesIn bound toVisit acc =
+    case toVisit of
+        [] ->
+            acc
 
-                    else
-                        [ ( Nothing, varName ) ]
+        (Node _ expression) :: rest ->
+            case expression of
+                FunctionOrValue moduleName varName ->
+                    case moduleName of
+                        [] ->
+                            if Set.member varName bound then
+                                referencedNamesIn bound rest acc
 
-                _ :: _ ->
-                    [ ( Just moduleName, varName ) ]
+                            else
+                                referencedNamesIn bound rest (( Nothing, varName ) :: acc)
 
-        PrefixOperator operator ->
-            [ ( Nothing, operator ) ]
+                        _ :: _ ->
+                            referencedNamesIn bound rest (( Just moduleName, varName ) :: acc)
 
-        OperatorApplication operator _ e1 e2 ->
-            ( Nothing, operator )
-                :: referencedNamesIn bound e1
-                ++ referencedNamesIn bound e2
+                PrefixOperator operator ->
+                    referencedNamesIn bound rest (( Nothing, operator ) :: acc)
 
-        Application nodes ->
-            List.ExtraExtra.fastConcatMap (referencedNamesIn bound) nodes
+                OperatorApplication operator _ e1 e2 ->
+                    referencedNamesIn bound (e1 :: e2 :: rest) (( Nothing, operator ) :: acc)
 
-        IfBlock e1 e2 e3 ->
-            referencedNamesIn bound e1
-                ++ referencedNamesIn bound e2
-                ++ referencedNamesIn bound e3
+                Application nodes ->
+                    referencedNamesIn bound (nodes ++ rest) acc
 
-        Negation e1 ->
-            referencedNamesIn bound e1
+                IfBlock e1 e2 e3 ->
+                    referencedNamesIn bound (e1 :: e2 :: e3 :: rest) acc
 
-        TupledExpression nodes ->
-            List.ExtraExtra.fastConcatMap (referencedNamesIn bound) nodes
+                Negation e1 ->
+                    referencedNamesIn bound (e1 :: rest) acc
 
-        ParenthesizedExpression e1 ->
-            referencedNamesIn bound e1
+                TupledExpression nodes ->
+                    referencedNamesIn bound (nodes ++ rest) acc
 
-        LetExpression letBlock ->
-            let
-                nestedBound : Set VarName
-                nestedBound =
-                    letBlock.declarations
-                        |> List.foldl
-                            (\(Node.Node _ declaration) acc ->
-                                case declaration of
-                                    LetFunction fn ->
-                                        Set.insert (functionName fn) acc
+                ParenthesizedExpression e1 ->
+                    referencedNamesIn bound (e1 :: rest) acc
 
-                                    LetDestructuring patternNode _ ->
-                                        Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet patternNode acc
+                LetExpression letBlock ->
+                    let
+                        nestedBound : Set VarName
+                        nestedBound =
+                            letBlock.declarations
+                                |> List.foldl
+                                    (\(Node.Node _ declaration) subAcc ->
+                                        case declaration of
+                                            LetFunction fn ->
+                                                Set.insert (functionName fn) subAcc
+
+                                            LetDestructuring patternNode _ ->
+                                                Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet patternNode subAcc
+                                    )
+                                    bound
+
+                        declRefs : Node LetDeclaration -> List ( Maybe ModuleName, VarName ) -> List ( Maybe ModuleName, VarName )
+                        declRefs (Node _ declNode) subAcc =
+                            case declNode of
+                                LetFunction fn ->
+                                    let
+                                        nestedBoundIncludingArgumentNames : Set VarName
+                                        nestedBoundIncludingArgumentNames =
+                                            (Node.value fn.declaration).arguments
+                                                |> List.foldl Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet nestedBound
+                                    in
+                                    referencedNamesIn nestedBoundIncludingArgumentNames [ (Node.value fn.declaration).expression ] subAcc
+
+                                LetDestructuring _ e1 ->
+                                    referencedNamesIn nestedBound [ e1 ] subAcc
+                    in
+                    referencedNamesIn bound
+                        rest
+                        (List.foldl
+                            declRefs
+                            (referencedNamesIn nestedBound [ letBlock.expression ] acc)
+                            letBlock.declarations
+                        )
+
+                CaseExpression caseBlock ->
+                    referencedNamesIn bound
+                        (caseBlock.expression :: rest)
+                        (List.foldl
+                            (\( pattern, body ) subAcc ->
+                                referencedNamesIn
+                                    (Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet pattern bound)
+                                    [ body ]
+                                    subAcc
                             )
-                            bound
+                            acc
+                            caseBlock.cases
+                        )
 
-                declRefs : Node LetDeclaration -> List ( Maybe ModuleName, VarName )
-                declRefs (Node _ declNode) =
-                    case declNode of
-                        LetFunction fn ->
-                            let
-                                nestedBoundIncludingArgumentNames : Set VarName
-                                nestedBoundIncludingArgumentNames =
-                                    (Node.value fn.declaration).arguments
-                                        |> List.foldl Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet nestedBound
-                            in
-                            referencedNamesIn nestedBoundIncludingArgumentNames (Node.value fn.declaration).expression
+                LambdaExpression lambda ->
+                    let
+                        boundIncludingArgumentNames : Set String
+                        boundIncludingArgumentNames =
+                            lambda.args
+                                |> List.foldl Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet bound
+                    in
+                    referencedNamesIn bound
+                        rest
+                        (referencedNamesIn boundIncludingArgumentNames [ lambda.expression ] acc)
 
-                        LetDestructuring _ e1 ->
-                            referencedNamesIn nestedBound e1
-            in
-            List.ExtraExtra.fastConcatMap declRefs letBlock.declarations ++ referencedNamesIn nestedBound letBlock.expression
+                RecordExpr setters ->
+                    referencedNamesIn bound
+                        (List.foldl
+                            (\(Node.Node _ ( _, value )) toVisit_ -> value :: toVisit_)
+                            rest
+                            setters
+                        )
+                        acc
 
-        CaseExpression caseBlock ->
-            referencedNamesIn bound caseBlock.expression
-                ++ List.ExtraExtra.fastConcatMap
-                    (\( pattern, body ) ->
-                        referencedNamesIn
-                            (Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet pattern bound)
-                            body
-                    )
-                    caseBlock.cases
+                RecordUpdateExpression recordVarNode setters ->
+                    referencedNamesIn
+                        bound
+                        (List.foldl
+                            (\(Node.Node _ ( _, value )) toVisit_ -> value :: toVisit_)
+                            rest
+                            setters
+                        )
+                        (( Nothing, Node.value recordVarNode ) :: acc)
 
-        LambdaExpression lambda ->
-            let
-                boundIncludingArgumentNames : Set String
-                boundIncludingArgumentNames =
-                    lambda.args
-                        |> List.foldl Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet bound
-            in
-            referencedNamesIn boundIncludingArgumentNames lambda.expression
+                ListExpr nodes ->
+                    referencedNamesIn bound (nodes ++ rest) acc
 
-        RecordExpr setters ->
-            setters |> List.ExtraExtra.fastConcatMap (\(Node.Node _ ( _, value )) -> referencedNamesIn bound value)
+                RecordAccess recordNode _ ->
+                    referencedNamesIn bound (recordNode :: rest) acc
 
-        ListExpr nodes ->
-            List.ExtraExtra.fastConcatMap (\el -> referencedNamesIn bound el) nodes
+                RecordAccessFunction _ ->
+                    referencedNamesIn bound rest acc
 
-        RecordAccess recordNode _ ->
-            referencedNamesIn bound recordNode
+                GLSLExpression _ ->
+                    referencedNamesIn bound rest acc
 
-        RecordAccessFunction _ ->
-            []
+                UnitExpr ->
+                    referencedNamesIn bound rest acc
 
-        RecordUpdateExpression recordVarNode setters ->
-            ( Nothing, Node.value recordVarNode )
-                :: (setters |> List.ExtraExtra.fastConcatMap (\(Node.Node _ ( _, value )) -> referencedNamesIn bound value))
+                Integer _ ->
+                    referencedNamesIn bound rest acc
 
-        GLSLExpression _ ->
-            []
+                Hex _ ->
+                    referencedNamesIn bound rest acc
 
-        UnitExpr ->
-            []
+                Floatable _ ->
+                    referencedNamesIn bound rest acc
 
-        Integer _ ->
-            []
+                Literal _ ->
+                    referencedNamesIn bound rest acc
 
-        Hex _ ->
-            []
+                CharLiteral _ ->
+                    referencedNamesIn bound rest acc
 
-        Floatable _ ->
-            []
-
-        Literal _ ->
-            []
-
-        CharLiteral _ ->
-            []
-
-        Operator _ ->
-            []
+                Operator _ ->
+                    referencedNamesIn bound rest acc
