@@ -116,7 +116,6 @@ fromFile moduleMapping file =
                 )
                 ( [], moduleMapping1 )
                 file.imports
-                |> (\( reversed, finalModuleMapping ) -> ( List.reverse reversed, finalModuleMapping ))
     in
     ( { moduleName = moduleName
       , moduleId = moduleId
@@ -146,7 +145,7 @@ fromFile moduleMapping file =
       , unionConstructors = decls.unionConstructors
       , recordAliases = decls.recordAliases
       , infixes = decls.infixes
-      , imports = imports
+      , imports = List.reverse imports
       , importsByAlias = importsByAlias imports
       , unaliasedImports = unaliasedImports imports
       , effectCommand = effectCommand
@@ -587,7 +586,7 @@ couldBeConstructorName =
 -}
 importsByAlias : List ImportIndex -> Dict String (List ModuleId)
 importsByAlias imports =
-    List.foldr
+    List.foldl
         (\import_ acc ->
             case import_.alias_ of
                 Just alias ->
