@@ -409,25 +409,25 @@ importIndex moduleMapping import_ =
       , moduleId = moduleId
       , dottedModuleName = FullModuleName.toString moduleName
       , alias_ =
-            case Maybe.map Node.value import_.moduleAlias of
-                Just [ single ] ->
+            case import_.moduleAlias of
+                Just (Node _ [ single ]) ->
                     Just single
 
                 _ ->
                     Nothing
       , exposing_ =
-            case Maybe.map Node.value import_.exposingList of
+            case import_.exposingList of
                 Nothing ->
                     ExposesNothing
 
-                Just (All _) ->
+                Just (Node _ (All _)) ->
                     ExposesAll
 
-                Just (Explicit exposedNodes) ->
+                Just (Node _ (Explicit exposedNodes)) ->
                     ExposesExplicit <|
                         List.foldl
-                            (\exposedNode acc ->
-                                case Node.value exposedNode of
+                            (\(Node _ exposedNode) acc ->
+                                case exposedNode of
                                     Exposing.FunctionExpose fn ->
                                         { values = Set.insert fn acc.values
                                         , types = acc.types
