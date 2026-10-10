@@ -768,14 +768,18 @@ namingConfig subst naming =
     , quantifiedByLet = \id -> Dict.get id naming.quantifiedByLet
     , instancesOf =
         \id super ->
-            Dict.get id naming.freshInstances
-                |> Maybe.withDefault []
-                |> Maybe.Extra.combineMap
-                    (\instanceId ->
-                        SubstitutionMap.resolveVar
-                            subst
-                            ( TypeVar.Generated instanceId, super )
-                    )
+            case Dict.get id naming.freshInstances of
+                Just a ->
+                    Maybe.Extra.combineMap
+                        (\instanceId ->
+                            SubstitutionMap.resolveVar
+                                subst
+                                ( TypeVar.Generated instanceId, super )
+                        )
+                        a
+
+                Nothing ->
+                    Just []
     }
 
 
