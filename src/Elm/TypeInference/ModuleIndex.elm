@@ -553,13 +553,13 @@ importExposesValue target import_ varName =
                             )
                             e.openTypes
 
-                    viaRecordAlias : Bool
-                    viaRecordAlias =
+                    viaRecordAlias : () -> Bool
+                    viaRecordAlias () =
                         Set.member varName e.opaqueTypes
                             && Set.member varName target.recordAliases
                 in
                 Set.member varName target.exposedValues
-                    && (viaRecordAlias || viaOpenUnion ())
+                    && (viaRecordAlias () || viaOpenUnion ())
 
 
 {-| Does this import's own `exposing` clause name this type?
