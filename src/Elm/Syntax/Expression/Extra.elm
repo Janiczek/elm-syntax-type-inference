@@ -84,9 +84,7 @@ referencedNamesIn bound expression =
                                         Set.insert (functionName fn) acc
 
                                     LetDestructuring patternNode _ ->
-                                        Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet
-                                            (Node.value patternNode)
-                                            acc
+                                        Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet patternNode acc
                             )
                             bound
 
@@ -98,11 +96,7 @@ referencedNamesIn bound expression =
                                 nestedBoundIncludingArgumentNames : Set VarName
                                 nestedBoundIncludingArgumentNames =
                                     (Node.value fn.declaration).arguments
-                                        |> List.foldl
-                                            (\(Node.Node _ arg) acc ->
-                                                Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet arg acc
-                                            )
-                                            nestedBound
+                                        |> List.foldl Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet nestedBound
                             in
                             referencedNamesIn nestedBoundIncludingArgumentNames (Node.value (Node.value fn.declaration).expression)
 
@@ -116,7 +110,7 @@ referencedNamesIn bound expression =
                 ++ List.ExtraExtra.fastConcatMap
                     (\( pattern, body ) ->
                         referencedNamesIn
-                            (Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet (Node.value pattern) bound)
+                            (Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet pattern bound)
                             (Node.value body)
                     )
                     caseBlock.cases
@@ -126,11 +120,7 @@ referencedNamesIn bound expression =
                 boundIncludingArgumentNames : Set String
                 boundIncludingArgumentNames =
                     lambda.args
-                        |> List.foldl
-                            (\(Node.Node _ param) acc ->
-                                Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet param acc
-                            )
-                            bound
+                        |> List.foldl Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet bound
             in
             referencedNamesIn boundIncludingArgumentNames (Node.value lambda.expression)
 

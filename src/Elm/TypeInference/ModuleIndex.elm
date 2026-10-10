@@ -313,7 +313,7 @@ addDeclaration decl acc =
             }
 
         Destructuring pattern _ ->
-            { values = Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet (Node.value pattern) acc.values
+            { values = Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet pattern acc.values
             , types = acc.types
             , typeArities = acc.typeArities
             , unionConstructors = acc.unionConstructors
