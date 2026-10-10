@@ -9,8 +9,8 @@ import Set exposing (Set)
 
 {-| Collect vars from a pattern
 -}
-varNames : Pattern -> List VarName
-varNames pattern =
+varNames : Node Pattern -> List VarName
+varNames (Node _ pattern) =
     case pattern of
         VarPattern var ->
             [ var ]
@@ -38,25 +38,25 @@ varNames pattern =
             []
 
         TuplePattern patterns ->
-            List.ExtraExtra.fastConcatMap (\(Node _ part) -> varNames part) patterns
+            List.ExtraExtra.fastConcatMap varNames patterns
 
         RecordPattern fields ->
             List.map Node.value fields
 
         UnConsPattern p1 p2 ->
-            varNames (Node.value p1) ++ varNames (Node.value p2)
+            varNames p1 ++ varNames p2
 
         ListPattern patterns ->
-            List.ExtraExtra.fastConcatMap (\(Node _ element) -> varNames element) patterns
+            List.ExtraExtra.fastConcatMap varNames patterns
 
         NamedPattern _ patterns ->
-            List.ExtraExtra.fastConcatMap (\(Node _ payload) -> varNames payload) patterns
+            List.ExtraExtra.fastConcatMap varNames patterns
 
         AsPattern p1 name ->
-            Node.value name :: varNames (Node.value p1)
+            Node.value name :: varNames p1
 
         ParenthesizedPattern p1 ->
-            varNames (Node.value p1)
+            varNames p1
 
 
 {-| Collect vars from a pattern into a given Set

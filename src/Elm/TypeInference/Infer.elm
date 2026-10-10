@@ -931,7 +931,7 @@ solveLetDeclarations ctx declarations =
                                 Dict.insert (functionName fn) index accAcrossDecls
 
                             LetDestructuring patternNode _ ->
-                                Elm.Syntax.Pattern.Extra.varNames (Node.value patternNode)
+                                Elm.Syntax.Pattern.Extra.varNames patternNode
                                     |> List.foldl (\name acc -> Dict.insert name index acc)
                                         accAcrossDecls
                     )
@@ -1006,7 +1006,7 @@ solveLetDeclarations ctx declarations =
             let
                 boundVars : List VarName
                 boundVars =
-                    Elm.Syntax.Pattern.Extra.varNames (Node.value patternNode)
+                    Elm.Syntax.Pattern.Extra.varNames patternNode
 
                 inferAndUnify : StateM ()
                 inferAndUnify =
