@@ -27,7 +27,7 @@ import Elm.Syntax.Import
 import Elm.Syntax.Module as Module
 import Elm.Syntax.ModuleName exposing (ModuleName)
 import Elm.Syntax.ModuleName.Extra as ModuleNameExtra
-import Elm.Syntax.Node as Node
+import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Pattern.Extra
 import Elm.Syntax.TypeAnnotation as TypeAnnotation
 import Elm.TypeInference.ModuleIds as ModuleIds exposing (ModuleId)
@@ -107,10 +107,10 @@ fromFile moduleMapping file =
 
         ( imports, moduleMapping2 ) =
             List.foldl
-                (\importNode ( acc, accModuleMapping ) ->
+                (\(Node _ importNode) ( acc, accModuleMapping ) ->
                     let
                         ( importIndex_, newModuleMapping ) =
-                            importIndex accModuleMapping (Node.value importNode)
+                            importIndex accModuleMapping importNode
                     in
                     ( importIndex_ :: acc, newModuleMapping )
                 )
