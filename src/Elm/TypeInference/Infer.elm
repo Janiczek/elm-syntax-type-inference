@@ -22,7 +22,7 @@ import Elm.Syntax.Expression as Expression exposing (Expression(..), LetDeclarat
 import Elm.Syntax.Expression.Extra exposing (functionName, referencedNames)
 import Elm.Syntax.FullModuleName as FullModuleName exposing (FullModuleName)
 import Elm.Syntax.ModuleName exposing (ModuleName)
-import Elm.Syntax.Node as Node exposing (Node)
+import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Pattern exposing (Pattern(..))
 import Elm.Syntax.Pattern.Extra
 import Elm.Syntax.Signature exposing (Signature)
@@ -960,14 +960,14 @@ solveLetDeclarations ctx declarations =
                 Nothing ->
                     False
 
-        bodyOf : Node LetDeclaration -> Expression
-        bodyOf declNode =
-            case Node.value declNode of
+        bodyOf : Node LetDeclaration -> Node Expression
+        bodyOf (Node _ declNode) =
+            case declNode of
                 LetFunction fn ->
-                    Node.value (Node.value fn.declaration).expression
+                    (Node.value fn.declaration).expression
 
                 LetDestructuring _ exprNode ->
-                    Node.value exprNode
+                    exprNode
 
         edges : Int -> List Int
         edges index =

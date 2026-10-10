@@ -1686,7 +1686,7 @@ solveModule ctx typeAliases file =
             topLevelFunctions
                 |> Dict.map
                     (\_ ( _, fn ) ->
-                        Elm.Syntax.Expression.Extra.referencedNames (Node.value (Node.value fn.declaration).expression)
+                        Elm.Syntax.Expression.Extra.referencedNames (Node.value fn.declaration).expression
                             |> List.map
                                 (\( maybeModuleName, varName ) ->
                                     case maybeModuleName of

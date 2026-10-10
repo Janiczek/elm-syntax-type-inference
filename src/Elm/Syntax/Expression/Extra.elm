@@ -2,7 +2,7 @@ module Elm.Syntax.Expression.Extra exposing (functionName, referencedNames)
 
 import Elm.Syntax.Expression exposing (Expression(..), Function, LetDeclaration(..))
 import Elm.Syntax.ModuleName exposing (ModuleName)
-import Elm.Syntax.Node as Node exposing (Node)
+import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Pattern.Extra
 import Elm.TypeInference.Type exposing (VarName)
 import List.ExtraExtra
@@ -20,7 +20,7 @@ functionName function =
 {-| Collects value names (not patterns).
 Useful for binding-group SCC logic later.
 -}
-referencedNames : Expression -> List ( Maybe ModuleName, VarName )
+referencedNames : Node Expression -> List ( Maybe ModuleName, VarName )
 referencedNames expression =
     referencedNamesIn Set.empty expression
 
@@ -32,8 +32,8 @@ This is important for binding-group logic: a locally shadowed name must not
 create a dependency on outer declaration of the same name.
 
 -}
-referencedNamesIn : Set VarName -> Expression -> List ( Maybe ModuleName, VarName )
-referencedNamesIn bound expression =
+referencedNamesIn : Set VarName -> Node Expression -> List ( Maybe ModuleName, VarName )
+referencedNamesIn bound (Node _ expression) =
     case expression of
         FunctionOrValue moduleName varName ->
             case moduleName of
@@ -52,25 +52,25 @@ referencedNamesIn bound expression =
 
         OperatorApplication operator _ e1 e2 ->
             ( Nothing, operator )
-                :: referencedNamesIn bound (Node.value e1)
-                ++ referencedNamesIn bound (Node.value e2)
+                :: referencedNamesIn bound e1
+                ++ referencedNamesIn bound e2
 
         Application nodes ->
-            List.ExtraExtra.fastConcatMap (\(Node.Node _ p) -> referencedNamesIn bound p) nodes
+            List.ExtraExtra.fastConcatMap (referencedNamesIn bound) nodes
 
         IfBlock e1 e2 e3 ->
-            referencedNamesIn bound (Node.value e1)
-                ++ referencedNamesIn bound (Node.value e2)
-                ++ referencedNamesIn bound (Node.value e3)
+            referencedNamesIn bound e1
+                ++ referencedNamesIn bound e2
+                ++ referencedNamesIn bound e3
 
         Negation e1 ->
-            referencedNamesIn bound (Node.value e1)
+            referencedNamesIn bound e1
 
         TupledExpression nodes ->
-            List.ExtraExtra.fastConcatMap (\(Node.Node _ p) -> referencedNamesIn bound p) nodes
+            List.ExtraExtra.fastConcatMap (referencedNamesIn bound) nodes
 
         ParenthesizedExpression e1 ->
-            referencedNamesIn bound (Node.value e1)
+            referencedNamesIn bound e1
 
         LetExpression letBlock ->
             let
@@ -89,8 +89,8 @@ referencedNamesIn bound expression =
                             bound
 
                 declRefs : Node LetDeclaration -> List ( Maybe ModuleName, VarName )
-                declRefs declNode =
-                    case Node.value declNode of
+                declRefs (Node _ declNode) =
+                    case declNode of
                         LetFunction fn ->
                             let
                                 nestedBoundIncludingArgumentNames : Set VarName
@@ -98,20 +98,20 @@ referencedNamesIn bound expression =
                                     (Node.value fn.declaration).arguments
                                         |> List.foldl Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet nestedBound
                             in
-                            referencedNamesIn nestedBoundIncludingArgumentNames (Node.value (Node.value fn.declaration).expression)
+                            referencedNamesIn nestedBoundIncludingArgumentNames (Node.value fn.declaration).expression
 
                         LetDestructuring _ e1 ->
-                            referencedNamesIn nestedBound (Node.value e1)
+                            referencedNamesIn nestedBound e1
             in
-            List.ExtraExtra.fastConcatMap declRefs letBlock.declarations ++ referencedNamesIn nestedBound (Node.value letBlock.expression)
+            List.ExtraExtra.fastConcatMap declRefs letBlock.declarations ++ referencedNamesIn nestedBound letBlock.expression
 
         CaseExpression caseBlock ->
-            referencedNamesIn bound (Node.value caseBlock.expression)
+            referencedNamesIn bound caseBlock.expression
                 ++ List.ExtraExtra.fastConcatMap
                     (\( pattern, body ) ->
                         referencedNamesIn
                             (Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet pattern bound)
-                            (Node.value body)
+                            body
                     )
                     caseBlock.cases
 
@@ -122,23 +122,23 @@ referencedNamesIn bound expression =
                     lambda.args
                         |> List.foldl Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet bound
             in
-            referencedNamesIn boundIncludingArgumentNames (Node.value lambda.expression)
+            referencedNamesIn boundIncludingArgumentNames lambda.expression
 
         RecordExpr setters ->
-            setters |> List.ExtraExtra.fastConcatMap (\(Node.Node _ ( _, Node.Node _ value )) -> referencedNamesIn bound value)
+            setters |> List.ExtraExtra.fastConcatMap (\(Node.Node _ ( _, value )) -> referencedNamesIn bound value)
 
         ListExpr nodes ->
-            List.ExtraExtra.fastConcatMap (\(Node.Node _ el) -> referencedNamesIn bound el) nodes
+            List.ExtraExtra.fastConcatMap (\el -> referencedNamesIn bound el) nodes
 
         RecordAccess recordNode _ ->
-            referencedNamesIn bound (Node.value recordNode)
+            referencedNamesIn bound recordNode
 
         RecordAccessFunction _ ->
             []
 
         RecordUpdateExpression recordVarNode setters ->
             ( Nothing, Node.value recordVarNode )
-                :: (setters |> List.ExtraExtra.fastConcatMap (\(Node.Node _ ( _, Node.Node _ value )) -> referencedNamesIn bound value))
+                :: (setters |> List.ExtraExtra.fastConcatMap (\(Node.Node _ ( _, value )) -> referencedNamesIn bound value))
 
         GLSLExpression _ ->
             []
