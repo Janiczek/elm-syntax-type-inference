@@ -721,11 +721,8 @@ resolveSingleIdToPublicType id tlt =
         ( monoType0, _, subst1 ) =
             SubstitutionMap.substituteMono tlt.subst (TypeI.id_ id)
 
-        monoType : MonoType
-        monoType =
-            case TypeI.applyPreferredNames (preferredNameFor tlt.subst) (TypeI.mono monoType0) of
-                TypeI.Forall _ named ->
-                    named
+        (TypeI.Forall _ monoType) =
+            TypeI.applyPreferredNames (preferredNameFor tlt.subst) (TypeI.mono monoType0)
 
         key : String
         key =
