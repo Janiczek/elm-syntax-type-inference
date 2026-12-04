@@ -65,7 +65,7 @@ import List.Extra
 import List.ExtraExtra
 import Maybe.Extra
 import RangeLike
-import Result.Extra
+import Result.ExtraExtra
 import Set exposing (Set)
 
 
@@ -2019,9 +2019,10 @@ registerCustomType resolver moduleId moduleName customType =
                         let
                             argTypes : Result FromTypeAnnotationError (List MonoType)
                             argTypes =
-                                arguments
-                                    |> Result.Extra.combineMap
-                                        (\arg -> TypeI.fromTypeAnnotation resolver arg)
+                                Result.ExtraExtra.reverseCombineMap
+                                    (\arg -> TypeI.fromTypeAnnotation resolver arg)
+                                    arguments
+                                    []
                         in
                         case argTypes of
                             Err fromTypeAnnotationError ->
@@ -2031,7 +2032,7 @@ registerCustomType resolver moduleId moduleName customType =
                                 let
                                     ctorType : MonoType
                                     ctorType =
-                                        List.foldr
+                                        List.foldl
                                             (\argT acc ->
                                                 Function
                                                     { from = argT
