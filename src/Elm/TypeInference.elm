@@ -506,7 +506,6 @@ uninferredModuleAliases p m =
     case
         gatherTypeAliases ctx m.file
             |> State.run (State.init p.acc.values)
-            |> Tuple.first
     of
         Ok own ->
             own
@@ -1503,7 +1502,6 @@ inferModule_ currentPackage depEnv moduleMapping values aliases importedInterfac
         }
     )
         |> State.run (State.init ctx.values)
-        |> Tuple.first
 
 
 moduleLookupTable :

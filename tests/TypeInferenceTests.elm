@@ -2606,7 +2606,6 @@ runUnify typeAliases eqs =
                 , globalEnv = Dict.empty
                 }
             )
-        |> Tuple.first
 
 
 {-| Temporary suite before we refactor/fix `Type.fromTypeAnnotation`'s
@@ -3466,7 +3465,6 @@ instantiateIdCollisionRegression =
                     (TypeI.Tuple2 (generatedVar 5) (generatedVar 0))
                 )
                 |> State.run State.empty
-                |> Tuple.first
                 |> Expect.equal
                     (Ok
                         (TypeI.Tuple2

@@ -147,9 +147,10 @@ error error_ =
     \s -> ( Err error_, s )
 
 
-run : State -> StateM a -> ( Result InferError a, State )
+run : State -> StateM a -> Result InferError a
 run state stateFn =
     stateFn state
+        |> Tuple.first
 
 
 map : (a -> b) -> StateM a -> StateM b
