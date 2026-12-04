@@ -906,7 +906,7 @@ invalidate modulesById directlyAffected (Project p) =
         ( valuesWithoutAffected, aliasesWithoutAffected ) =
             affected
                 |> Set.foldl
-                    (\id ( (valuesAcc, aliasesAcc) as acc ) ->
+                    (\id (( valuesAcc, aliasesAcc ) as acc) ->
                         case Dict.get id p.acc.interfaces of
                             Just interface ->
                                 ( Dict.foldl (\name _ inner -> Dict.remove ( id, "", name ) inner) valuesAcc interface.exposedValues

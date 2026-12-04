@@ -202,8 +202,8 @@ foldlHelp reduce acc list state =
 
         x :: rest ->
             case reduce x acc state of
-                ( (Err _) as err, newState ) ->
-                    ( err, newState )
+                ( Err _, _ ) as reduced ->
+                    reduced
 
                 ( Ok b, newState ) ->
                     foldlHelp reduce b rest newState
@@ -245,8 +245,8 @@ traverseUnitHelp f list state =
 
         x :: rest ->
             case f x state of
-                ( (Err _) as err, newState ) ->
-                    ( err, newState )
+                ( Err _, _ ) as res ->
+                    res
 
                 ( Ok (), newState ) ->
                     traverseUnitHelp f rest newState

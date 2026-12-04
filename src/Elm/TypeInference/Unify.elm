@@ -81,8 +81,8 @@ unifyManyHelp cfg eqs state =
                     st2
                     state1
             of
-                ( Err err, newState ) ->
-                    ( Err err, newState )
+                ( Err _, _ ) as unifiedError ->
+                    unifiedError
 
                 ( Ok (), newState ) ->
                     unifyManyHelp cfg rest newState
