@@ -24,7 +24,6 @@ import Elm.TypeInference.State as State exposing (StateM)
 import Elm.TypeInference.Type exposing (PackageName, VarName)
 import Elm.TypeInference.Type.Internal exposing (TypeResolver)
 import List.ExtraExtra
-import Result.Extra
 import Result.ExtraExtra
 import Set exposing (Set)
 import String.ExtraExtra
@@ -484,9 +483,10 @@ qualifiedVar moduleMapping index modules thisModule qualifier varName =
                                 singleModulesWithAlias
                         )
             in
-            Result.Extra.combineMap
+            Result.ExtraExtra.reverseCombineMap
                 (\unaliased -> qualifiedModuleDefines moduleMapping index modules unaliased varName)
                 aliasCandidates
+                []
                 |> Result.andThen
                     (\aliasMatches ->
                         case dedupeOwners (List.filterMap identity aliasMatches) of
@@ -515,7 +515,7 @@ qualifiedVar moduleMapping index modules thisModule qualifier varName =
                                     AmbiguousName
                                         { varName = varName
                                         , usedIn = FullModuleName.toModuleName thisModule.moduleName
-                                        , possibleModules = List.map (\( _, modId ) -> moduleIdToModuleName moduleMapping modId) multiple
+                                        , possibleModules = List.map (\( _, modId ) -> moduleIdToModuleName moduleMapping modId) (List.reverse multiple)
                                         }
                     )
 
