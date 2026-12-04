@@ -296,10 +296,7 @@ inferNodes nodes (Project p) =
                     (\component acc ->
                         List.foldl
                             (\id subAcc ->
-                                if not (Set.member id nodes) then
-                                    subAcc
-
-                                else if Dict.member id subAcc.interfaces then
+                                if not (Set.member id nodes) || Dict.member id subAcc.interfaces then
                                     subAcc
 
                                 else
