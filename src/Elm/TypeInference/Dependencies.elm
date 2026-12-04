@@ -434,17 +434,11 @@ registerAlias :
     -> Registered
     -> Result ProjectError Registered
 registerAlias pkgName moduleId dottedModuleName resolver alias_ registered =
-    let
-        toError : FromDocsTypeError -> ProjectError
-        toError =
-            toProjectError pkgName dottedModuleName alias_.name
-    in
     fromDocsType resolver alias_.tipe
-        |> Result.mapError toError
         |> Result.andThen
             (\aliasMono ->
                 let
-                    withConstructor : Result ProjectError Registered
+                    withConstructor : Result FromDocsTypeError Registered
                     withConstructor =
                         case alias_.tipe of
                             Elm.Type.Record fields Nothing ->
@@ -469,7 +463,6 @@ registerAlias pkgName moduleId dottedModuleName resolver alias_ registered =
                                                 ctorType
                                                 registered
                                         )
-                                    |> Result.mapError toError
 
                             _ ->
                                 Ok registered
@@ -487,3 +480,4 @@ registerAlias pkgName moduleId dottedModuleName resolver alias_ registered =
                             }
                         )
             )
+        |> Result.mapError (\err -> toProjectError pkgName dottedModuleName alias_.name err)
