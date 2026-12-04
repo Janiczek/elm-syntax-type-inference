@@ -93,12 +93,14 @@ referencedNamesIn bound toVisit acc =
                             case declNode of
                                 LetFunction fn ->
                                     let
+                                        (Node _ decl) =
+                                            fn.declaration
+
                                         nestedBoundIncludingArgumentNames : Set VarName
                                         nestedBoundIncludingArgumentNames =
-                                            (Node.value fn.declaration).arguments
-                                                |> List.foldl Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet nestedBound
+                                            List.foldl Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet nestedBound decl.arguments
                                     in
-                                    referencedNamesIn nestedBoundIncludingArgumentNames [ (Node.value fn.declaration).expression ] subAcc
+                                    referencedNamesIn nestedBoundIncludingArgumentNames [ decl.expression ] subAcc
 
                                 LetDestructuring _ e1 ->
                                     referencedNamesIn nestedBound [ e1 ] subAcc
