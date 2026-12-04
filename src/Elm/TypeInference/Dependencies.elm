@@ -224,12 +224,13 @@ fromDocsType resolver type_ =
 
 fromDocsFields : Resolver -> List ( String, Elm.Type.Type ) -> Result FromDocsTypeError (List ( String, MonoType ))
 fromDocsFields resolver fields =
-    Result.Extra.combineMap
+    combineMap
         (\( name, value ) ->
             fromDocsType resolver value
                 |> Result.map (\valueType -> ( name, valueType ))
         )
         fields
+        []
 
 
 fromDocsFieldsToDict : Resolver -> List ( String, Elm.Type.Type ) -> Dict String MonoType -> Result FromDocsTypeError (Dict String MonoType)
@@ -463,7 +464,7 @@ registerAlias pkgName moduleId dottedModuleName resolver alias_ registered =
                                             let
                                                 ctorType : MonoType
                                                 ctorType =
-                                                    List.foldr
+                                                    List.foldl
                                                         (\( _, fieldT ) acc ->
                                                             Function
                                                                 { from = fieldT
