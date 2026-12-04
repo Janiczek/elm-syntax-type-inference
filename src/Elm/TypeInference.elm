@@ -2095,23 +2095,18 @@ typeVarsInAnnotation annotation =
 
 registerPort : TypeResolver -> ModuleId -> FullModuleName -> Signature -> StateM ()
 registerPort resolver moduleId moduleName sig =
-    sig.typeAnnotation
-        |> TypeI.fromTypeAnnotation resolver
-        |> Result.mapError
-            (\fromTypeAnnotationError ->
-                State.error
-                    { moduleName = FullModuleName.toModuleName moduleName
-                    , declarationNames = [ Node.value sig.name ]
-                    , details = TypeI.fromTypeAnnotationError fromTypeAnnotationError
-                    }
-            )
-        |> Result.map
-            (\t ->
-                State.addGlobalBinding
-                    ( moduleId, "", Node.value sig.name )
-                    (TypeI.closeOver t)
-            )
-        |> Result.Extra.merge
+    case TypeI.fromTypeAnnotation resolver sig.typeAnnotation of
+        Err fromTypeAnnotationError ->
+            State.error
+                { moduleName = FullModuleName.toModuleName moduleName
+                , declarationNames = [ Node.value sig.name ]
+                , details = TypeI.fromTypeAnnotationError fromTypeAnnotationError
+                }
+
+        Ok t ->
+            State.addGlobalBinding
+                ( moduleId, "", Node.value sig.name )
+                (TypeI.closeOver t)
 
 
 {-| Register the magic `command` / `subscription` values for `effect module`s.
