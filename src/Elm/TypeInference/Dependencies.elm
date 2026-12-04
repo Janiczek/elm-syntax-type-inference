@@ -356,7 +356,6 @@ registerModule moduleMapping pkgName resolver mod registered =
 registerUnion : PackageName -> ModuleId -> String -> Resolver -> Elm.Docs.Union -> Registered -> Result ProjectError Registered
 registerUnion pkgName moduleId dottedModuleName resolver union registered =
     let
-
         args : List MonoType
         args =
             union.args |> List.map (\argName -> TypeVar (TypeVar.parse argName))
@@ -450,7 +449,6 @@ registerAlias pkgName moduleId dottedModuleName resolver alias_ registered =
                         case alias_.tipe of
                             Elm.Type.Record fields Nothing ->
                                 fromDocsFields resolver fields
-                                    |> Result.mapError toError
                                     |> Result.map
                                         (\resolvedFields ->
                                             let
@@ -471,6 +469,7 @@ registerAlias pkgName moduleId dottedModuleName resolver alias_ registered =
                                                 ctorType
                                                 registered
                                         )
+                                    |> Result.mapError toError
 
                             _ ->
                                 Ok registered
