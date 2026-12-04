@@ -1153,8 +1153,8 @@ ordToName n =
     go n
 
 
-fromTypeAnnotation : TypeResolver -> TypeAnnotation -> Result FromTypeAnnotationError MonoType
-fromTypeAnnotation resolver typeAnnotation =
+fromTypeAnnotation : TypeResolver -> Node TypeAnnotation -> Result FromTypeAnnotationError MonoType
+fromTypeAnnotation resolver (Node _ typeAnnotation) =
     let
         recordBindings :
             List (Node ( Node String, Node TypeAnnotation ))
@@ -1166,7 +1166,7 @@ fromTypeAnnotation resolver typeAnnotation =
                         let
                             type_ : Result FromTypeAnnotationError MonoType
                             type_ =
-                                fromTypeAnnotation resolver (Node.value annotationNode)
+                                fromTypeAnnotation resolver annotationNode
                         in
                         type_
                             |> Result.map (\type__ -> Dict.insert (Node.value fieldNameNode) type__ acc)
@@ -1182,7 +1182,7 @@ fromTypeAnnotation resolver typeAnnotation =
                 args : Result FromTypeAnnotationError (List MonoType)
                 args =
                     annotations
-                        |> Result.Extra.combineMap (\(Node _ arg) -> fromTypeAnnotation resolver arg)
+                        |> Result.Extra.combineMap (\arg -> fromTypeAnnotation resolver arg)
             in
             -- Resolve names before collapsing primitives: local or imported
             -- types can shadow implicit names such as List, Int, and String.
@@ -1211,14 +1211,14 @@ fromTypeAnnotation resolver typeAnnotation =
 
         TypeAnnotation.Tupled [ a, b ] ->
             Result.map2 Tuple2
-                (fromTypeAnnotation resolver (Node.value a))
-                (fromTypeAnnotation resolver (Node.value b))
+                (fromTypeAnnotation resolver a)
+                (fromTypeAnnotation resolver b)
 
         TypeAnnotation.Tupled [ a, b, c ] ->
             Result.map3 Tuple3
-                (fromTypeAnnotation resolver (Node.value a))
-                (fromTypeAnnotation resolver (Node.value b))
-                (fromTypeAnnotation resolver (Node.value c))
+                (fromTypeAnnotation resolver a)
+                (fromTypeAnnotation resolver b)
+                (fromTypeAnnotation resolver c)
 
         TypeAnnotation.Tupled _ ->
             Err (ImpossibleAnnotation typeAnnotation)
@@ -1245,8 +1245,8 @@ fromTypeAnnotation resolver typeAnnotation =
                         , to = to_
                         }
                 )
-                (fromTypeAnnotation resolver (Node.value from))
-                (fromTypeAnnotation resolver (Node.value to))
+                (fromTypeAnnotation resolver from)
+                (fromTypeAnnotation resolver to)
 
 
 {-| Convert a type-annotation conversion failure into an inference error.

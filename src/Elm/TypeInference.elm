@@ -1851,11 +1851,7 @@ gatherTypeAliases ctx file =
                                             )
 
                                     Nothing ->
-                                        case
-                                            typeAlias.typeAnnotation
-                                                |> Node.value
-                                                |> TypeI.fromTypeAnnotation resolver
-                                        of
+                                        case TypeI.fromTypeAnnotation resolver typeAlias.typeAnnotation of
                                             Err fromTypeAnnotationError ->
                                                 State.error (toError (TypeI.fromTypeAnnotationError fromTypeAnnotationError))
 
@@ -1870,7 +1866,7 @@ gatherTypeAliases ctx file =
                                     TypeAnnotation.Record fields ->
                                         fields
                                             |> State.traverse
-                                                (\(Node _ ( _, Node _ fieldType )) ->
+                                                (\(Node _ ( _, fieldType )) ->
                                                     case TypeI.fromTypeAnnotation resolver fieldType of
                                                         Err fromTypeAnnotationError ->
                                                             State.error (toError (TypeI.fromTypeAnnotationError fromTypeAnnotationError))
@@ -2025,7 +2021,7 @@ registerCustomType resolver moduleId moduleName customType =
                             argTypes =
                                 arguments
                                     |> Result.Extra.combineMap
-                                        (\(Node.Node _ arg) -> TypeI.fromTypeAnnotation resolver arg)
+                                        (\arg -> TypeI.fromTypeAnnotation resolver arg)
                         in
                         case argTypes of
                             Err fromTypeAnnotationError ->
@@ -2100,7 +2096,6 @@ typeVarsInAnnotation annotation =
 registerPort : TypeResolver -> ModuleId -> FullModuleName -> Signature -> StateM ()
 registerPort resolver moduleId moduleName sig =
     sig.typeAnnotation
-        |> Node.value
         |> TypeI.fromTypeAnnotation resolver
         |> Result.mapError
             (\fromTypeAnnotationError ->

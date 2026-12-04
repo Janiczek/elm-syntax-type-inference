@@ -303,7 +303,7 @@ annotationType ctx maybeSigNode =
             State.pure Nothing
 
         Just (Node _ { typeAnnotation }) ->
-            case TypeI.fromTypeAnnotation (typeResolver ctx) (Node.value typeAnnotation) of
+            case TypeI.fromTypeAnnotation (typeResolver ctx) typeAnnotation of
                 Err fromTypeAnnotationError ->
                     State.error (toError ctx (TypeI.fromTypeAnnotationError fromTypeAnnotationError))
 

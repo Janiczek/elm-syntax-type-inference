@@ -367,7 +367,7 @@ packageAliases moduleMapping deps package files =
                         (\node dict ->
                             case Node.value node of
                                 Declaration.AliasDeclaration alias_ ->
-                                    TypeI.fromTypeAnnotation resolver (Node.value alias_.typeAnnotation)
+                                    TypeI.fromTypeAnnotation resolver alias_.typeAnnotation
                                         |> Result.mapError
                                             (fromTypeAnnotationError
                                                 { package = package
