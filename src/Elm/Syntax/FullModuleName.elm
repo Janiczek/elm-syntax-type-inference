@@ -23,8 +23,8 @@ type alias FullModuleName =
 
 -}
 fromModuleName : ModuleName -> Maybe FullModuleName
-fromModuleName moduleName =
-    NonemptyList.fromList moduleName
+fromModuleName =
+    NonemptyList.fromList
 
 
 {-|
@@ -33,8 +33,8 @@ fromModuleName moduleName =
 
 -}
 fromString : String -> FullModuleName
-fromString string =
-    NonemptyList.singleton string
+fromString =
+    NonemptyList.singleton
 
 
 {-|
@@ -66,8 +66,8 @@ fromDotted dotted =
 
 -}
 toModuleName : FullModuleName -> ModuleName
-toModuleName fullModuleName =
-    NonemptyList.toList fullModuleName
+toModuleName =
+    NonemptyList.toList
 
 
 {-|
