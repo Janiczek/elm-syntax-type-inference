@@ -45,9 +45,12 @@ fromString =
 -}
 fromModuleName_ : ModuleName -> FullModuleName
 fromModuleName_ moduleName =
-    moduleName
-        |> fromModuleName
-        |> Maybe.withDefault (fromString "<BUG> The file didn't have a proper module name")
+    case fromModuleName moduleName of
+        Just fullModuleName ->
+            fullModuleName
+
+        Nothing ->
+            fromString "<BUG> The file didn't have a proper module name"
 
 
 {-|
