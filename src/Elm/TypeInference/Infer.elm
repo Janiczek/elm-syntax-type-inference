@@ -1108,10 +1108,6 @@ inferPattern : Ctx -> Node Pattern -> StateM Inferred
 inferPattern ctx ((Node _ pattern) as patternNode) =
     State.do (State.idForNode patternNode) <| \patternId ->
     let
-        type_ : MonoType
-        type_ =
-            TypeI.id_ patternId
-
         finish : Equations -> StateM Inferred
         finish eqs =
             State.pure ( patternId, eqs )
@@ -1121,24 +1117,24 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
             finish TypeEquation.empty
 
         UnitPattern ->
-            finish (TypeEquation.single ( type_, Unit, "Unit pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, Unit, "Unit pattern" ))
 
         CharPattern _ ->
-            finish (TypeEquation.single ( type_, Char, "Char pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, Char, "Char pattern" ))
 
         StringPattern _ ->
-            finish (TypeEquation.single ( type_, String, "String pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, String, "String pattern" ))
 
         IntPattern _ ->
             State.do State.getNextIdAndTick <| \numberId ->
-            finish (TypeEquation.single ( type_, TypeI.number_ numberId, "Int pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, TypeI.number_ numberId, "Int pattern" ))
 
         HexPattern _ ->
             State.do State.getNextIdAndTick <| \numberId ->
-            finish (TypeEquation.single ( type_, TypeI.number_ numberId, "Hex pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, TypeI.number_ numberId, "Hex pattern" ))
 
         FloatPattern _ ->
-            finish (TypeEquation.single ( type_, Float, "Float pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, Float, "Float pattern" ))
 
         TuplePattern patterns ->
             let
@@ -1151,7 +1147,7 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
                 [ id1, id2 ] ->
                     finish <|
                         TypeEquation.cons
-                            ( type_
+                            ( TypeI.id_ patternId
                             , Tuple2
                                 (TypeI.id_ id1)
                                 (TypeI.id_ id2)
@@ -1162,7 +1158,7 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
                 [ id1, id2, id3 ] ->
                     finish <|
                         TypeEquation.cons
-                            ( type_
+                            ( TypeI.id_ patternId
                             , Tuple3
                                 (TypeI.id_ id1)
                                 (TypeI.id_ id2)
@@ -1194,7 +1190,7 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
             State.do State.getNextIdAndTick <| \recordId ->
             finish
                 (TypeEquation.batch
-                    [ ( type_
+                    [ ( TypeI.id_ patternId
                       , ExtensibleRecord
                             { extensionTypevar = TypeI.id_ recordId
                             , fields = fields_
@@ -1212,8 +1208,8 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
                 TypeEquation.append eqs1
                     (TypeEquation.append eqs2
                         (TypeEquation.batch
-                            [ ( type_, List <| TypeI.id_ listItemId, "UnCons pattern: result" )
-                            , ( type_, TypeI.id_ id2, "UnCons pattern: result same as tail" )
+                            [ ( TypeI.id_ patternId, List <| TypeI.id_ listItemId, "UnCons pattern: result" )
+                            , ( TypeI.id_ patternId, TypeI.id_ id2, "UnCons pattern: result same as tail" )
                             , ( TypeI.id_ id1, TypeI.id_ listItemId, "UnCons pattern: head pins list type param" )
                             ]
                         )
@@ -1237,12 +1233,12 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
                             )
                         )
                         (TypeEquation.single
-                            ( type_, List <| TypeI.id_ listItemId, "ListPattern: result" )
+                            ( TypeI.id_ patternId, List <| TypeI.id_ listItemId, "ListPattern: result" )
                         )
                     )
 
         VarPattern var ->
-            State.do (State.addBinding var (TypeI.mono type_)) <| \() ->
+            State.do (State.addBinding var (TypeI.mono (TypeI.id_ patternId))) <| \() ->
             finish TypeEquation.empty
 
         NamedPattern customType args ->
@@ -1255,7 +1251,7 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
                         TypeEquation.cons
                             ( ctorType, functionType argIds resultId, "NamedPattern: constructor is a fn" )
                             (TypeEquation.cons
-                                ( type_, TypeI.id_ resultId, "NamedPattern: result" )
+                                ( TypeI.id_ patternId, TypeI.id_ resultId, "NamedPattern: result" )
                                 eqs
                             )
 
@@ -1268,7 +1264,7 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
                             TypeEquation.cons
                                 ( TypeI.id_ ctorId, functionType argIds resultId, "NamedPattern: kernel ctor is a fn" )
                                 (TypeEquation.cons
-                                    ( type_, TypeI.id_ resultId, "NamedPattern: result" )
+                                    ( TypeI.id_ patternId, TypeI.id_ resultId, "NamedPattern: result" )
                                     eqs
                                 )
 
@@ -1281,7 +1277,7 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
                             TypeEquation.cons
                                 ( ctorType, functionType argIds resultId, "NamedPattern: constructor is a fn" )
                                 (TypeEquation.cons
-                                    ( type_, TypeI.id_ resultId, "NamedPattern: result" )
+                                    ( TypeI.id_ patternId, TypeI.id_ resultId, "NamedPattern: result" )
                                     eqs
                                 )
 
@@ -1289,14 +1285,14 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
                     State.error (toError ctx details)
 
         AsPattern p1 varNameNode ->
-            State.do (State.addBinding (Node.value varNameNode) (TypeI.mono type_)) <| \() ->
+            State.do (State.addBinding (Node.value varNameNode) (TypeI.mono (TypeI.id_ patternId))) <| \() ->
             State.do (State.aliasNodeId (Node.range varNameNode) patternId) <| \() ->
             State.do (inferPattern ctx p1) <| \( id1, eqs1 ) ->
-            finish <| TypeEquation.cons ( type_, TypeI.id_ id1, "AsPattern = inner" ) eqs1
+            finish <| TypeEquation.cons ( TypeI.id_ patternId, TypeI.id_ id1, "AsPattern = inner" ) eqs1
 
         ParenthesizedPattern p1 ->
             State.do (inferPattern ctx p1) <| \( id1, eqs1 ) ->
-            finish <| TypeEquation.cons ( type_, TypeI.id_ id1, "Parenthesized pattern = inner" ) eqs1
+            finish <| TypeEquation.cons ( TypeI.id_ patternId, TypeI.id_ id1, "Parenthesized pattern = inner" ) eqs1
 
 
 
