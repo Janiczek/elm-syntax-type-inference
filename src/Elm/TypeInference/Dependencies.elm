@@ -383,7 +383,7 @@ registerUnion pkgName moduleId dottedModuleName resolver union registered =
     union.tags
         |> Result.Extra.foldlWhileOk
             (\( ctorName, argTypeStrings ) acc ->
-                Result.Extra.combineMap
+                combineMap
                     (\argDocsType -> fromDocsType resolver argDocsType)
                     argTypeStrings
                     |> Result.mapError toError
@@ -409,6 +409,26 @@ registerUnion pkgName moduleId dottedModuleName resolver union registered =
                         )
             )
             registered
+
+
+combineMap : (a -> Result x b) -> List a -> Result x (List b)
+combineMap f ls =
+    combineMapHelp f ls []
+
+
+combineMapHelp : (a -> Result x b) -> List a -> List b -> Result x (List b)
+combineMapHelp f list acc =
+    case list of
+        head :: tail ->
+            case f head of
+                Ok a ->
+                    combineMapHelp f tail (a :: acc)
+
+                Err x ->
+                    Err x
+
+        [] ->
+            Ok (List.reverse acc)
 
 
 {-| A record type definition gets a constructor function as well
