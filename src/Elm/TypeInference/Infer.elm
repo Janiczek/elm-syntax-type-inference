@@ -994,7 +994,7 @@ solveLetDeclarations ctx declarations =
 
         sccs : List (List Int)
         sccs =
-            SCC.stronglyConnectedComponents (List.map Tuple.first indexed) edges
+            SCC.stronglyConnectedComponents Tuple.first indexed edges
 
         inferDestructuring : Node LetDeclaration -> Node Pattern -> Node Expression -> StateM ()
         inferDestructuring declNode patternNode exprNode =

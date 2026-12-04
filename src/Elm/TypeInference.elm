@@ -285,8 +285,8 @@ inferNodes nodes (Project p) =
                     cached
 
                 Nothing ->
-                    SCC.stronglyConnectedComponents
-                        (Dict.keys p.modulesById)
+                    SCC.stronglyConnectedComponentsFromDictKeys
+                        p.modulesById
                         (\node -> firstPartyImportsOf p.modulesById node)
 
         newAcc : ProjectAcc
@@ -1768,7 +1768,7 @@ solveModule ctx typeAliases file =
 
         sccs : List (List VarName)
         sccs =
-            SCC.stronglyConnectedComponents (Dict.keys topLevelFunctions) edges
+            SCC.stronglyConnectedComponentsFromDictKeys topLevelFunctions edges
 
         inferCtx : List VarName -> Infer.Ctx
         inferCtx group =
