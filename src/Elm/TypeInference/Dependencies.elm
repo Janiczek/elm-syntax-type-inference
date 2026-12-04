@@ -394,7 +394,7 @@ registerUnion pkgName moduleId dottedModuleName resolver union registered =
                                 ctorType : MonoType
                                 ctorType =
                                     argTypes
-                                        |> List.foldr
+                                        |> List.foldl
                                             (\argT ctorAcc ->
                                                 Function
                                                     { from = argT
@@ -424,7 +424,7 @@ combineMap f list acc =
                     Err x
 
         [] ->
-            Ok (List.reverse acc)
+            Ok acc
 
 
 {-| A record type definition gets a constructor function as well
