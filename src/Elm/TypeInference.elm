@@ -354,7 +354,7 @@ getType moduleName range proj =
             )
 
         Just m ->
-            lookupRange moduleName range m (ensureInferred m proj)
+            lookupRange range m (ensureInferred m proj)
 
 
 {-| Fully expand the type aliases in a [`Type`](Elm-TypeInference-Type#Type).
@@ -838,12 +838,12 @@ preferredNameOf subst id super =
 
 {-| Look up one range in an already-inferred project, caching the resolved type.
 -}
-lookupRange : ModuleName -> Range -> ProjectModule -> Project -> ( Result InferError Type, Project )
-lookupRange moduleName range m ((Project p) as proj) =
+lookupRange : Range -> ProjectModule -> Project -> ( Result InferError Type, Project )
+lookupRange range m ((Project p) as proj) =
     case Dict.get m.key p.acc.tables of
         Nothing ->
             ( Err
-                { moduleName = moduleName
+                { moduleName = m.key
                 , declarationNames = []
                 , details = ModuleNotFound
                 }
@@ -889,17 +889,17 @@ lookupRange moduleName range m ((Project p) as proj) =
                     )
 
                 Ok tlt ->
-                    lookupRangeInTableAndUpdateProject moduleName range m tlt proj
+                    lookupRangeInTableAndUpdateProject range m tlt proj
 
         Just (Computed tlt) ->
-            lookupRangeInTableAndUpdateProject moduleName range m tlt proj
+            lookupRangeInTableAndUpdateProject range m tlt proj
 
 
-lookupRangeInTableAndUpdateProject : ModuleName -> Range -> ProjectModule -> LookupTable -> Project -> ( Result InferError Type, Project )
-lookupRangeInTableAndUpdateProject moduleName range m tlt proj =
+lookupRangeInTableAndUpdateProject : Range -> ProjectModule -> LookupTable -> Project -> ( Result InferError Type, Project )
+lookupRangeInTableAndUpdateProject range m tlt proj =
     let
         ( res, newLookupTable ) =
-            lookupRangeInTable moduleName range tlt
+            lookupRangeInTable m.key range tlt
     in
     case newLookupTable of
         Nothing ->
