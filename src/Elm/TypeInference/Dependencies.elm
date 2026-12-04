@@ -356,9 +356,6 @@ registerModule moduleMapping pkgName resolver mod registered =
 registerUnion : PackageName -> ModuleId -> String -> Resolver -> Elm.Docs.Union -> Registered -> Result ProjectError Registered
 registerUnion pkgName moduleId dottedModuleName resolver union registered =
     let
-        toError : FromDocsTypeError -> ProjectError
-        toError =
-            toProjectError pkgName dottedModuleName union.name
 
         args : List MonoType
         args =
@@ -409,7 +406,7 @@ registerUnion pkgName moduleId dottedModuleName resolver union registered =
                         )
             )
             registered
-        |> Result.mapError toError
+        |> Result.mapError (\err -> toProjectError pkgName dottedModuleName union.name err)
 
 
 combineMap : (a -> Result x b) -> List a -> List b -> Result x (List b)
