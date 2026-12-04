@@ -1137,11 +1137,6 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
             finish (TypeEquation.single ( TypeI.id_ patternId, Float, "Float pattern" ))
 
         TuplePattern patterns ->
-            let
-                impossiblePattern : StateM Inferred
-                impossiblePattern =
-                    State.error (toError ctx (ImpossiblePattern patternNode))
-            in
             State.do (inferMany (\part -> inferPattern ctx part) patterns) <| \( ids, eqs ) ->
             case ids of
                 [ id1, id2 ] ->
@@ -1168,7 +1163,7 @@ inferPattern ctx ((Node _ pattern) as patternNode) =
                             eqs
 
                 _ ->
-                    impossiblePattern
+                    State.error (toError ctx (ImpossiblePattern patternNode))
 
         RecordPattern fields ->
             {- If we're pattern matching some record fields, we're mandating that
