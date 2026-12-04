@@ -810,49 +810,54 @@ lookupRange moduleName range m ((Project p) as proj) =
             )
 
         Just (Ok tlt) ->
-            let
-                rangeLike : RangeLike.RangeLike
-                rangeLike =
-                    RangeLike.fromRange range
-            in
-            case Dict.get rangeLike tlt.nodeIds of
-                Nothing ->
-                    ( Err
-                        { moduleName = moduleName
-                        , declarationNames = []
-                        , details = RangeNotFound
-                        }
+            lookupRangeInTable moduleName range m tlt proj
+
+
+lookupRangeInTable : ModuleName -> Range -> ProjectModule -> LookupTable -> Project -> ( Result InferError Type, Project )
+lookupRangeInTable moduleName range m tlt ((Project p) as proj) =
+    let
+        rangeLike : RangeLike.RangeLike
+        rangeLike =
+            RangeLike.fromRange range
+    in
+    case Dict.get rangeLike tlt.nodeIds of
+        Nothing ->
+            ( Err
+                { moduleName = moduleName
+                , declarationNames = []
+                , details = RangeNotFound
+                }
+            , proj
+            )
+
+        Just id ->
+            case Array.get id tlt.cache |> Maybe.andThen identity of
+                Just cached ->
+                    ( Ok cached
                     , proj
                     )
 
-                Just id ->
-                    case Array.get id tlt.cache |> Maybe.andThen identity of
-                        Just cached ->
-                            ( Ok cached
-                            , proj
-                            )
-
-                        Nothing ->
-                            let
-                                ( pubType, newTable ) =
-                                    resolveIdToPublicType id tlt
-                            in
-                            ( Ok pubType
-                            , Project
-                                { acc =
-                                    { tables = Dict.insert m.key (Ok newTable) p.acc.tables
-                                    , interfaces = p.acc.interfaces
-                                    , sccsInTopoOrder = p.acc.sccsInTopoOrder
-                                    , values = p.acc.values
-                                    , aliases = p.acc.aliases
-                                    }
-                                , currentPackage = p.currentPackage
-                                , depEnv = p.depEnv
-                                , moduleMapping = p.moduleMapping
-                                , modulesById = p.modulesById
-                                , importedBy = p.importedBy
-                                }
-                            )
+                Nothing ->
+                    let
+                        ( pubType, newTable ) =
+                            resolveIdToPublicType id tlt
+                    in
+                    ( Ok pubType
+                    , Project
+                        { acc =
+                            { tables = Dict.insert m.key (Ok newTable) p.acc.tables
+                            , interfaces = p.acc.interfaces
+                            , sccsInTopoOrder = p.acc.sccsInTopoOrder
+                            , values = p.acc.values
+                            , aliases = p.acc.aliases
+                            }
+                        , currentPackage = p.currentPackage
+                        , depEnv = p.depEnv
+                        , moduleMapping = p.moduleMapping
+                        , modulesById = p.modulesById
+                        , importedBy = p.importedBy
+                        }
+                    )
 
 
 {-| `Array.set` no-ops when the index is out of bounds.
