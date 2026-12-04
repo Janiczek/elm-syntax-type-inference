@@ -302,13 +302,8 @@ annotationType ctx maybeSigNode =
         Nothing ->
             State.pure Nothing
 
-        Just sigNode ->
-            case
-                Node.value sigNode
-                    |> .typeAnnotation
-                    |> Node.value
-                    |> TypeI.fromTypeAnnotation (typeResolver ctx)
-            of
+        Just (Node _ { typeAnnotation }) ->
+            case TypeI.fromTypeAnnotation (typeResolver ctx) (Node.value typeAnnotation) of
                 Err fromTypeAnnotationError ->
                     State.error (toError ctx (TypeI.fromTypeAnnotationError fromTypeAnnotationError))
 
@@ -1110,7 +1105,7 @@ solveLetDeclarations ctx declarations =
 
 
 inferPattern : Ctx -> Node Pattern -> StateM Inferred
-inferPattern ctx patternNode =
+inferPattern ctx ((Node _ pattern) as patternNode) =
     State.do (State.idForNode patternNode) <| \patternId ->
     let
         type_ : MonoType
@@ -1121,7 +1116,7 @@ inferPattern ctx patternNode =
         finish eqs =
             State.pure ( patternId, eqs )
     in
-    case Node.value patternNode of
+    case pattern of
         AllPattern ->
             finish TypeEquation.empty
 

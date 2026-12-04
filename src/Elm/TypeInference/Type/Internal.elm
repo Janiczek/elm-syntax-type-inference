@@ -30,7 +30,7 @@ module Elm.TypeInference.Type.Internal exposing
 import Dict exposing (Dict)
 import Elm.Syntax.FullModuleName as FullModuleName
 import Elm.Syntax.ModuleName exposing (ModuleName)
-import Elm.Syntax.Node as Node exposing (Node)
+import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.TypeAnnotation as TypeAnnotation exposing (TypeAnnotation)
 import Elm.TypeInference.Error.Internal exposing (FromTypeAnnotationError(..))
 import Elm.TypeInference.ImplicitImports as ImplicitImports
@@ -1166,11 +1166,8 @@ fromTypeAnnotation resolver typeAnnotation =
         recordBindings fields =
             fields
                 |> Result.Extra.foldlWhileOk
-                    (\fieldNode acc ->
+                    (\(Node _ ( fieldNameNode, annotationNode )) acc ->
                         let
-                            ( fieldNameNode, annotationNode ) =
-                                Node.value fieldNode
-
                             type_ : Result FromTypeAnnotationError MonoType
                             type_ =
                                 f (Node.value annotationNode)
@@ -1184,22 +1181,18 @@ fromTypeAnnotation resolver typeAnnotation =
         TypeAnnotation.GenericType name ->
             Ok <| TypeVar (TypeVar.parse name)
 
-        TypeAnnotation.Typed name annotations ->
+        TypeAnnotation.Typed (Node _ ( moduleName, typeName )) annotations ->
             let
                 args : Result FromTypeAnnotationError (List MonoType)
                 args =
                     annotations
-                        |> Result.Extra.combineMap (\(Node.Node _ arg) -> f arg)
+                        |> Result.Extra.combineMap (\(Node _ arg) -> f arg)
             in
             -- Resolve names before collapsing primitives: local or imported
             -- types can shadow implicit names such as List, Int, and String.
             args
                 |> Result.andThen
                     (\args_ ->
-                        let
-                            ( moduleName, typeName ) =
-                                Node.value name
-                        in
                         resolver moduleName typeName (List.length args_)
                             |> Result.map
                                 (\( package, moduleId ) ->
