@@ -23,6 +23,7 @@ import Elm.TypeInference.Type.Internal as TypeI exposing (MonoType(..))
 import Elm.TypeInference.TypeVar as TypeVar
 import Elm.TypeInference.Unify exposing (TypeAlias)
 import Result.Extra
+import Result.ExtraExtra
 
 
 type alias DependencyPackage =
@@ -224,7 +225,7 @@ fromDocsType resolver type_ =
 
 fromDocsFields : Resolver -> List ( String, Elm.Type.Type ) -> Result FromDocsTypeError (List ( String, MonoType ))
 fromDocsFields resolver fields =
-    combineMap
+    Result.ExtraExtra.reverseCombineMap
         (\( name, value ) ->
             fromDocsType resolver value
                 |> Result.map (\valueType -> ( name, valueType ))
@@ -395,7 +396,7 @@ registerUnion pkgName moduleId dottedModuleName resolver union registered =
     union.tags
         |> Result.Extra.foldlWhileOk
             (\( ctorName, argTypeStrings ) acc ->
-                combineMap
+                Result.ExtraExtra.reverseCombineMap
                     (\argDocsType -> fromDocsType resolver argDocsType)
                     argTypeStrings
                     []
@@ -422,21 +423,6 @@ registerUnion pkgName moduleId dottedModuleName resolver union registered =
             )
             registered
         |> Result.mapError (\err -> toProjectError pkgName dottedModuleName union.name err)
-
-
-combineMap : (a -> Result x b) -> List a -> List b -> Result x (List b)
-combineMap f list acc =
-    case list of
-        head :: tail ->
-            case f head of
-                Ok a ->
-                    combineMap f tail (a :: acc)
-
-                Err x ->
-                    Err x
-
-        [] ->
-            Ok acc
 
 
 {-| A record type definition gets a constructor function as well
