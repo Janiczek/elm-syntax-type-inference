@@ -1491,28 +1491,30 @@ inferModule_ currentPackage depEnv moduleMapping values aliases importedInterfac
     State.do (registerConstructorsAndPorts ctx file) <| \() ->
     State.do (registerEffectMagic ctx) <| \() ->
     State.do (solveModule ctx typeAliases file) <| \() ->
-    State.do (moduleResult ctx outgoingAliases file) <| \result ->
-    State.pure result
+    State.do (moduleLookupTable ctx file) <| \table ->
+    State.do (moduleExposedValues ctx) <| \exposedValues ->
+    State.pure
+        { table = table
+        , interface =
+            { moduleIndex = ctx.thisIndex
+            , exposedValues = exposedValues
+            , ownTypeAliases = outgoingAliases
+            }
+        }
     )
         |> State.run (State.init ctx.values)
         |> Tuple.first
 
 
-moduleResult :
+moduleLookupTable :
     ModuleCtx
-    -> Dict GlobalKey TypeAlias
     -> File
-    ->
-        StateM
-            { table : LookupTable
-            , interface : ModuleInterface
-            }
-moduleResult ctx outgoingAliases file =
+    -> StateM LookupTable
+moduleLookupTable ctx file =
     State.do State.createdIdCount <| \nextId ->
     State.do State.getNodeIds <| \nodeIds ->
     State.do State.getSubst <| \substitutionMap ->
     State.do State.getNaming <| \naming ->
-    State.do State.getGlobalEnv <| \globalEnv ->
     let
         byDeclaration :
             { declOfId : Dict TypeI.Id Int
@@ -1522,7 +1524,27 @@ moduleResult ctx outgoingAliases file =
             groupByDeclaration
                 (List.map (\(Node range _) -> RangeLike.fromRange range) file.declarations)
                 nodeIds
+    in
+    State.pure
+        { nodeIds = nodeIds
+        , declOfId = byDeclaration.declOfId
+        , declIds = byDeclaration.declIds
+        , subst = SubstitutionMap.forLookup substitutionMap
+        , moduleMapping = ctx.moduleMapping
+        , -- We preallocate so `getAllTypes` never needs to grow the array.
+          cache = Array.repeat nextId Nothing
+        , pool = Dict.empty
+        , naming = naming
+        }
 
+
+moduleExposedValues :
+    ModuleCtx
+    -> StateM (Dict VarName TypeI.Type)
+moduleExposedValues ctx =
+    State.do State.getSubst <| \substitutionMap ->
+    State.do State.getGlobalEnv <| \globalEnv ->
+    let
         exposedValues : Dict VarName TypeI.Type
         exposedValues =
             ctx.thisIndex.exposedValues
@@ -1542,24 +1564,7 @@ moduleResult ctx outgoingAliases file =
                     )
                     Dict.empty
     in
-    State.pure
-        { table =
-            { nodeIds = nodeIds
-            , declOfId = byDeclaration.declOfId
-            , declIds = byDeclaration.declIds
-            , subst = SubstitutionMap.forLookup substitutionMap
-            , moduleMapping = ctx.moduleMapping
-            , -- We preallocate so `getAllTypes` never needs to grow the array.
-              cache = Array.repeat nextId Nothing
-            , pool = Dict.empty
-            , naming = naming
-            }
-        , interface =
-            { moduleIndex = ctx.thisIndex
-            , exposedValues = exposedValues
-            , ownTypeAliases = outgoingAliases
-            }
-        }
+    State.pure exposedValues
 
 
 groupByDeclaration :
