@@ -186,8 +186,11 @@ fromDocsType resolver type_ =
                 Err (ImpossibleDocs type_)
 
             else
-                Result.andThen
-                    (\( package, moduleId ) ->
+                case resolver moduleNameStr of
+                    Err resolverAmbiguity ->
+                        Err (AmbiguousDocsModule resolverAmbiguity)
+
+                    Ok ( package, moduleId ) ->
                         Result.Extra.combineMap (\arg -> fromDocsType resolver arg) args
                             |> Result.map
                                 (\argTypes ->
@@ -203,8 +206,6 @@ fromDocsType resolver type_ =
                                                 , args = argTypes
                                                 }
                                 )
-                    )
-                    (resolver moduleNameStr |> Result.mapError AmbiguousDocsModule)
 
         Elm.Type.Record fields Nothing ->
             fromDocsFields resolver fields
