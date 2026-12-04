@@ -25,6 +25,7 @@ import Elm.TypeInference.Type exposing (PackageName, VarName)
 import Elm.TypeInference.Type.Internal exposing (TypeResolver)
 import List.ExtraExtra
 import Result.Extra
+import Result.ExtraExtra
 import Set exposing (Set)
 import String.ExtraExtra
 
@@ -317,7 +318,7 @@ unqualifiedVarOutsideThisModule :
     -> VarName
     -> Result InferErrorDetails (Maybe ( PackageName, ModuleId ))
 unqualifiedVarOutsideThisModule moduleMapping index modules thisModule varName =
-    Result.Extra.combineMap
+    Result.ExtraExtra.reverseCombineMap
         (\import_ ->
             if ModuleIndex.importCouldExposeValue import_ varName then
                 explicitImportDefinesValue moduleMapping index modules import_ varName
@@ -326,6 +327,7 @@ unqualifiedVarOutsideThisModule moduleMapping index modules thisModule varName =
                 Ok Nothing
         )
         thisModule.imports
+        []
         |> Result.andThen
             (\explicitMaybeMatches ->
                 let
@@ -346,7 +348,7 @@ unqualifiedVarOutsideThisModule moduleMapping index modules thisModule varName =
                                     explicitMatches
 
                                 Just implicitMatch ->
-                                    explicitMatches ++ [ implicitMatch ]
+                                    implicitMatch :: explicitMatches
                         )
             )
         |> Result.andThen
@@ -363,7 +365,7 @@ unqualifiedVarOutsideThisModule moduleMapping index modules thisModule varName =
                             AmbiguousName
                                 { varName = varName
                                 , usedIn = FullModuleName.toModuleName thisModule.moduleName
-                                , possibleModules = List.map (\( _, modId ) -> moduleIdToModuleName moduleMapping modId) many
+                                , possibleModules = List.map (\( _, modId ) -> moduleIdToModuleName moduleMapping modId) (List.reverse many)
                                 }
             )
 
