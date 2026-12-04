@@ -208,16 +208,16 @@ fromDocsType resolver type_ =
                                 )
 
         Elm.Type.Record fields Nothing ->
-            fromDocsFields resolver fields
-                |> Result.map (\fields_ -> Record (Dict.fromList fields_))
+            fromDocsFieldsToDict resolver fields Dict.empty
+                |> Result.map Record
 
         Elm.Type.Record fields (Just rowVar) ->
-            fromDocsFields resolver fields
+            fromDocsFieldsToDict resolver fields Dict.empty
                 |> Result.map
                     (\resolvedFields ->
                         ExtensibleRecord
                             { extensionTypevar = TypeVar (TypeVar.parse rowVar)
-                            , fields = Dict.fromList resolvedFields
+                            , fields = resolvedFields
                             }
                     )
 
@@ -230,6 +230,21 @@ fromDocsFields resolver fields =
                 |> Result.map (\valueType -> ( name, valueType ))
         )
         fields
+
+
+fromDocsFieldsToDict : Resolver -> List ( String, Elm.Type.Type ) -> Dict String MonoType -> Result FromDocsTypeError (Dict String MonoType)
+fromDocsFieldsToDict resolver fields dict =
+    case fields of
+        ( name, value ) :: tail ->
+            case fromDocsType resolver value of
+                Ok valueType ->
+                    fromDocsFieldsToDict resolver tail (Dict.insert name valueType dict)
+
+                Err err ->
+                    Err err
+
+        [] ->
+            Ok dict
 
 
 {-| What registering dependencies contributes: constructor/value types and
