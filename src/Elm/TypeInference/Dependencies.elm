@@ -387,7 +387,6 @@ registerUnion pkgName moduleId dottedModuleName resolver union registered =
                     (\argDocsType -> fromDocsType resolver argDocsType)
                     argTypeStrings
                     []
-                    |> Result.mapError toError
                     |> Result.map
                         (\argTypes ->
                             let
@@ -410,6 +409,7 @@ registerUnion pkgName moduleId dottedModuleName resolver union registered =
                         )
             )
             registered
+        |> Result.mapError toError
 
 
 combineMap : (a -> Result x b) -> List a -> List b -> Result x (List b)
