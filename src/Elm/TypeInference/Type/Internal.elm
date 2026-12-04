@@ -1178,21 +1178,16 @@ fromTypeAnnotation resolver (Node _ typeAnnotation) =
             Ok <| TypeVar (TypeVar.parse name)
 
         TypeAnnotation.Typed (Node _ ( moduleName, typeName )) annotations ->
-            let
-                args : Result FromTypeAnnotationError (List MonoType)
-                args =
-                    annotations
-                        |> Result.Extra.combineMap (\arg -> fromTypeAnnotation resolver arg)
-            in
-            -- Resolve names before collapsing primitives: local or imported
-            -- types can shadow implicit names such as List, Int, and String.
-            args
+            annotations
+                |> Result.Extra.combineMap (\arg -> fromTypeAnnotation resolver arg)
+                -- Resolve names before collapsing primitives: local or imported
+                -- types can shadow implicit names such as List, Int, and String.
                 |> Result.andThen
-                    (\args_ ->
-                        resolver moduleName typeName (List.length args_)
+                    (\args ->
+                        resolver moduleName typeName (List.length args)
                             |> Result.map
                                 (\( package, moduleId ) ->
-                                    case collapsePrimitive package moduleId typeName args_ of
+                                    case collapsePrimitive package moduleId typeName args of
                                         Just collapsed ->
                                             collapsed
 
@@ -1201,7 +1196,7 @@ fromTypeAnnotation resolver (Node _ typeAnnotation) =
                                                 { package = package
                                                 , moduleId = moduleId
                                                 , name = typeName
-                                                , args = args_
+                                                , args = args
                                                 }
                                 )
                     )
