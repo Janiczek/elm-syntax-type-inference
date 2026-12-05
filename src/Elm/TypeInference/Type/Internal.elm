@@ -164,7 +164,7 @@ collapseExtensible r1 =
                 Record (Dict.union r1.fields r2Fields)
 
             ExtensibleRecord r2 ->
-                collapseExtensible <|
+                collapseExtensible
                     { extensionTypevar = r2.extensionTypevar
                     , fields = Dict.union r1.fields r2.fields
                     }
