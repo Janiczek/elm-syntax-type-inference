@@ -47,16 +47,6 @@ type SuperType
 
 toString : TypeVar -> String
 toString ( style, super ) =
-    let
-        prefix : String
-        prefix =
-            case super of
-                Normal ->
-                    ""
-
-                _ ->
-                    superTypeToString super
-    in
     case super of
         Normal ->
             case style of
@@ -69,10 +59,10 @@ toString ( style, super ) =
         _ ->
             case style of
                 Generated theId ->
-                    prefix ++ "#" ++ String.fromInt theId
+                    superTypeToString super ++ "#" ++ String.fromInt theId
 
                 Named name ->
-                    prefix ++ name
+                    superTypeToString super ++ name
 
 
 parse : String -> TypeVar
