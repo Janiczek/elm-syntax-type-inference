@@ -11,7 +11,7 @@ import Elm.Syntax.File exposing (File)
 import Elm.Syntax.File.Extra as FileExtra
 import Elm.Syntax.FullModuleName as FullModuleName
 import Elm.Syntax.ModuleName.Extra as ModuleNameExtra
-import Elm.Syntax.Node as Node
+import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Type
 import Elm.TypeInference.Dependencies exposing (Dependencies)
 import Elm.TypeInference.Error.Internal as InternalError exposing (FromTypeAnnotationError)
@@ -147,7 +147,7 @@ neededSources deps sources =
                                         |> Maybe.withDefault []
                                         |> List.ExtraExtra.fastConcatMap .imports
                                         |> List.foldl
-                                            (\(Node.Node _ import_) acc ->
+                                            (\(Node _ import_) acc ->
                                                 let
                                                     m : String
                                                     m =
@@ -364,8 +364,8 @@ packageAliases moduleMapping deps package files =
                 in
                 file.declarations
                     |> Result.Extra.foldlWhileOk
-                        (\node dict ->
-                            case Node.value node of
+                        (\(Node _ node) dict ->
+                            case node of
                                 Declaration.AliasDeclaration alias_ ->
                                     TypeI.fromTypeAnnotation resolver alias_.typeAnnotation
                                         |> Result.mapError
@@ -379,7 +379,7 @@ packageAliases moduleMapping deps package files =
                                             (\body ->
                                                 Dict.insert
                                                     ( thisModule.moduleId, package, Node.value alias_.name )
-                                                    { args = List.map (\(Node.Node _ generic) -> TypeVar.parse generic) alias_.generics
+                                                    { args = List.map (\(Node _ generic) -> TypeVar.parse generic) alias_.generics
                                                     , type_ = body
                                                     }
                                                     dict
