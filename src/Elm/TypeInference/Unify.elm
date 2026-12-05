@@ -111,8 +111,8 @@ firstAliasCycle typeAliases keys =
 
         key :: rest ->
             case aliasCycle typeAliases key of
-                Just cycle ->
-                    Just cycle
+                (Just _) as cycle ->
+                    cycle
 
                 Nothing ->
                     firstAliasCycle typeAliases rest
