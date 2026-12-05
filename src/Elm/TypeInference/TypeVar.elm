@@ -15,7 +15,6 @@ module Elm.TypeInference.TypeVar exposing
 
 {-| -}
 
-import List.Extra
 import Set exposing (Set)
 
 
@@ -67,37 +66,20 @@ toString ( style, super ) =
 
 parse : String -> TypeVar
 parse name =
-    let
-        maybeConstrained : Maybe ( TypeVarStyle, SuperType )
-        maybeConstrained =
-            typeVariableConstraintPrefixes
-                |> List.Extra.findMap
-                    (\( prefix, super ) ->
-                        if String.startsWith prefix name then
-                            Just
-                                ( Named (String.dropLeft (String.length prefix) name)
-                                , super
-                                )
+    if String.startsWith "compappend" name then
+        ( Named (String.dropLeft 10 name), CompAppend )
 
-                        else
-                            Nothing
-                    )
-    in
-    case maybeConstrained of
-        Just constrained ->
-            constrained
+    else if String.startsWith "comparable" name then
+        ( Named (String.dropLeft 10 name), Comparable )
 
-        Nothing ->
-            ( Named name, Normal )
+    else if String.startsWith "appendable" name then
+        ( Named (String.dropLeft 10 name), Appendable )
 
+    else if String.startsWith "number" name then
+        ( Named (String.dropLeft 6 name), Number )
 
-typeVariableConstraintPrefixes : List ( String, SuperType )
-typeVariableConstraintPrefixes =
-    [ ( "compappend", CompAppend )
-    , ( "comparable", Comparable )
-    , ( "appendable", Appendable )
-    , ( "number", Number )
-    ]
+    else
+        ( Named name, Normal )
 
 
 isNamedVar : TypeVar -> Bool
