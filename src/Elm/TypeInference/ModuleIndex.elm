@@ -40,7 +40,6 @@ import String.ExtraExtra
 type alias ModuleIndex =
     { moduleName : FullModuleName
     , moduleId : ModuleId
-    , dottedModuleName : String
     , declaredValues : Set VarName
     , declaredTypes : Set VarName
     , typeArities : Dict VarName Int
@@ -60,7 +59,6 @@ type alias ModuleIndex =
 type alias ImportIndex =
     { moduleName : FullModuleName
     , moduleId : ModuleId
-    , dottedModuleName : String
     , alias_ : Maybe String
     , exposing_ : ExposingIndex
     }
@@ -119,7 +117,6 @@ fromFile moduleMapping file =
     in
     ( { moduleName = moduleName
       , moduleId = moduleId
-      , dottedModuleName = FullModuleName.toString moduleName
       , declaredValues =
             decls.values
                 |> (\values ->
@@ -407,7 +404,6 @@ importIndex moduleMapping import_ =
     in
     ( { moduleName = moduleName
       , moduleId = moduleId
-      , dottedModuleName = FullModuleName.toString moduleName
       , alias_ =
             case import_.moduleAlias of
                 Just (Node _ [ single ]) ->
@@ -613,7 +609,7 @@ unaliasedImports imports =
         (\import_ acc ->
             case import_.alias_ of
                 Nothing ->
-                    Set.insert import_.dottedModuleName acc
+                    Set.insert (FullModuleName.toString import_.moduleName) acc
 
                 Just _ ->
                     acc
