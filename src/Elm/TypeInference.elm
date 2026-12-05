@@ -2083,9 +2083,8 @@ registerCustomType :
     -> StateM ()
 registerCustomType resolver moduleId moduleName customType =
     let
-        typeName : String
-        typeName =
-            Node.value customType.name
+        (Node _ typeName) =
+            customType.name
 
         toError : InferErrorDetails -> InferError
         toError details =
