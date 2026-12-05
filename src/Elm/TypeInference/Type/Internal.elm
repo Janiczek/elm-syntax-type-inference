@@ -1043,8 +1043,14 @@ type alias Acc =
 
 
 consAt : comparable -> v -> Dict comparable (List v) -> Dict comparable (List v)
-consAt key value =
-    Dict.update key (Maybe.withDefault [] >> (::) value >> Just)
+consAt key value dict =
+    let
+        previousValues : List v
+        previousValues =
+            Dict.get key dict
+                |> Maybe.withDefault []
+    in
+    Dict.insert key (value :: previousValues) dict
 
 
 encloses : Maybe RangeLike -> Maybe RangeLike -> Bool
