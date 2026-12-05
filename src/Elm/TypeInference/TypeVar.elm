@@ -4,8 +4,8 @@ module Elm.TypeInference.TypeVar exposing
     , SuperType(..)
     , TypeVar
     , TypeVarStyle(..)
-    , genKeyFrom
     , deduplicate
+    , genKeyFrom
     , isNamedVar
     , namedKeyFrom
     , parse
@@ -57,18 +57,22 @@ toString ( style, super ) =
                 _ ->
                     superTypeToString super
     in
-    case ( super, style ) of
-        ( Normal, Generated theId ) ->
-            "#" ++ String.fromInt theId
+    case super of
+        Normal ->
+            case style of
+                Generated theId ->
+                    "#" ++ String.fromInt theId
 
-        ( Normal, Named name ) ->
-            name
+                Named name ->
+                    name
 
-        ( _, Generated theId ) ->
-            prefix ++ "#" ++ String.fromInt theId
+        _ ->
+            case style of
+                Generated theId ->
+                    prefix ++ "#" ++ String.fromInt theId
 
-        ( _, Named name ) ->
-            prefix ++ name
+                Named name ->
+                    prefix ++ name
 
 
 parse : String -> TypeVar
