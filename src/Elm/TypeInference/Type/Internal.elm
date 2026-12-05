@@ -1055,15 +1055,17 @@ consAt key value dict =
 
 encloses : Maybe RangeLike -> Maybe RangeLike -> Bool
 encloses outer inner =
-    case ( outer, inner ) of
-        ( Nothing, _ ) ->
+    case outer of
+        Nothing ->
             True
 
-        ( Just _, Nothing ) ->
-            False
+        Just ( outerStart, outerEnd ) ->
+            case inner of
+                Nothing ->
+                    False
 
-        ( Just ( outerStart, outerEnd ), Just ( innerStart, innerEnd ) ) ->
-            outerStart <= innerStart && innerEnd <= outerEnd
+                Just ( innerStart, innerEnd ) ->
+                    outerStart <= innerStart && innerEnd <= outerEnd
 
 
 {-| `name`, `name1`, `name2`, ...
