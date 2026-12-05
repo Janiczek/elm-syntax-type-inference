@@ -70,7 +70,6 @@ type ExposingIndex
     | ExposesExplicit
         { values : Set VarName -- import Foo exposing (foo, bar)
         , types : Set VarName -- import Foo exposing (Foo, Bar(..))
-        , hasOpenedUnion : Bool -- at least one of the exposed types has (..). Used to pre-filter in importCouldExposeValue.
         , openTypes : Set VarName -- import Foo exposing (Bar(..)): the types exposed with (..)
         , opaqueTypes : Set VarName -- import Foo exposing (Foo)
         }
@@ -427,7 +426,6 @@ importIndex moduleMapping import_ =
                                     Exposing.FunctionExpose fn ->
                                         { values = Set.insert fn acc.values
                                         , types = acc.types
-                                        , hasOpenedUnion = acc.hasOpenedUnion
                                         , openTypes = acc.openTypes
                                         , opaqueTypes = acc.opaqueTypes
                                         }
@@ -435,7 +433,6 @@ importIndex moduleMapping import_ =
                                     Exposing.InfixExpose op ->
                                         { values = Set.insert op acc.values
                                         , types = acc.types
-                                        , hasOpenedUnion = acc.hasOpenedUnion
                                         , openTypes = acc.openTypes
                                         , opaqueTypes = acc.opaqueTypes
                                         }
@@ -443,7 +440,6 @@ importIndex moduleMapping import_ =
                                     Exposing.TypeOrAliasExpose name ->
                                         { values = acc.values
                                         , types = Set.insert name acc.types
-                                        , hasOpenedUnion = acc.hasOpenedUnion
                                         , openTypes = acc.openTypes
                                         , opaqueTypes = Set.insert name acc.opaqueTypes
                                         }
@@ -451,15 +447,6 @@ importIndex moduleMapping import_ =
                                     Exposing.TypeExpose exposedType ->
                                         { values = acc.values
                                         , types = Set.insert exposedType.name acc.types
-                                        , hasOpenedUnion =
-                                            acc.hasOpenedUnion
-                                                || (case exposedType.open of
-                                                        Nothing ->
-                                                            False
-
-                                                        Just _ ->
-                                                            True
-                                                   )
                                         , openTypes =
                                             case exposedType.open of
                                                 Just _ ->
@@ -480,14 +467,12 @@ importIndex moduleMapping import_ =
 explicitExposingIndexEmpty :
     { values : Set VarName
     , types : Set VarName
-    , hasOpenedUnion : Bool
     , openTypes : Set VarName
     , opaqueTypes : Set VarName
     }
 explicitExposingIndexEmpty =
     { values = Set.empty
     , types = Set.empty
-    , hasOpenedUnion = False
     , openTypes = Set.empty
     , opaqueTypes = Set.empty
     }
@@ -512,7 +497,7 @@ importCouldExposeValue import_ varName =
             Set.member varName e.values
                 || -- The `exposing (Foo(..))` doesn't say what's inside the `..` so we can't say for sure
                    (couldBeConstructorName varName
-                        && (e.hasOpenedUnion || Set.member varName e.opaqueTypes)
+                        && (not (Set.isEmpty e.openTypes) || Set.member varName e.opaqueTypes)
                    )
 
 
