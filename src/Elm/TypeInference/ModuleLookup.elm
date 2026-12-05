@@ -106,11 +106,12 @@ addTypeArities moduleId mod acc =
                     ++ List.map (\alias_ -> ( alias_.name, List.length alias_.args )) mod.aliases
                 )
     in
-    Dict.update moduleId
-        (\existing ->
-            Just (Dict.union arities (Maybe.withDefault Dict.empty existing))
-        )
-        acc
+    case Dict.get moduleId acc of
+        Just existing ->
+            Dict.insert moduleId (Dict.union arities existing) acc
+
+        Nothing ->
+            Dict.insert moduleId arities acc
 
 
 addCtorParents : ModuleId -> Elm.Docs.Module -> Dict ModuleId (Dict VarName VarName) -> Dict ModuleId (Dict VarName VarName)
