@@ -99,22 +99,24 @@ typeNamesOf mod =
 addTypeArities : ModuleId -> Elm.Docs.Module -> Dict ModuleId (Dict VarName Int) -> Dict ModuleId (Dict VarName Int)
 addTypeArities moduleId mod acc =
     let
-        previousDict : Dict VarName Int
-        previousDict =
-            Dict.get moduleId acc
-                |> Maybe.withDefault Dict.empty
-
         arities : Dict VarName Int
         arities =
-            Dict.union
-                (Dict.fromList
-                    (List.map (\union -> ( union.name, List.length union.args )) mod.unions
-                        ++ List.map (\alias_ -> ( alias_.name, List.length alias_.args )) mod.aliases
-                    )
-                )
-                previousDict
+            Dict.get moduleId acc
+                |> Maybe.withDefault Dict.empty
+                |> addAritiesForType mod.unions
+                |> addAritiesForType mod.aliases
     in
     Dict.insert moduleId arities acc
+
+
+addAritiesForType : List { a | name : String, args : List b } -> Dict String Int -> Dict String Int
+addAritiesForType types initialDict =
+    List.foldl
+        (\type_ dict ->
+            Dict.insert type_.name (List.length type_.args) dict
+        )
+        initialDict
+        types
 
 
 addCtorParents : ModuleId -> Elm.Docs.Module -> Dict ModuleId (Dict VarName VarName) -> Dict ModuleId (Dict VarName VarName)
