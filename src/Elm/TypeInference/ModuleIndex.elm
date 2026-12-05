@@ -293,11 +293,11 @@ addDeclaration decl acc =
             , infixes = acc.infixes
             }
 
-        InfixDeclaration infix ->
+        InfixDeclaration infix_ ->
             let
                 operator : VarName
                 operator =
-                    Node.value infix.operator
+                    Node.value infix_.operator
             in
             { values = Set.insert operator acc.values
             , types = acc.types
@@ -309,7 +309,7 @@ addDeclaration decl acc =
                     acc.infixes
 
                 else
-                    Dict.insert operator (Node.value infix.function) acc.infixes
+                    Dict.insert operator (Node.value infix_.function) acc.infixes
             }
 
         Destructuring pattern _ ->
