@@ -69,7 +69,6 @@ type ExposingIndex
     | ExposesAll -- import Foo exposing (..)
     | ExposesExplicit
         { values : Set VarName -- import Foo exposing (foo, bar)
-        , types : Set VarName -- import Foo exposing (Foo, Bar(..))
         , openTypes : Set VarName -- import Foo exposing (Bar(..)): the types exposed with (..)
         , opaqueTypes : Set VarName -- import Foo exposing (Foo)
         }
@@ -425,28 +424,24 @@ importIndex moduleMapping import_ =
                                 case exposedNode of
                                     Exposing.FunctionExpose fn ->
                                         { values = Set.insert fn acc.values
-                                        , types = acc.types
                                         , openTypes = acc.openTypes
                                         , opaqueTypes = acc.opaqueTypes
                                         }
 
                                     Exposing.InfixExpose op ->
                                         { values = Set.insert op acc.values
-                                        , types = acc.types
                                         , openTypes = acc.openTypes
                                         , opaqueTypes = acc.opaqueTypes
                                         }
 
                                     Exposing.TypeOrAliasExpose name ->
                                         { values = acc.values
-                                        , types = Set.insert name acc.types
                                         , openTypes = acc.openTypes
                                         , opaqueTypes = Set.insert name acc.opaqueTypes
                                         }
 
                                     Exposing.TypeExpose exposedType ->
                                         { values = acc.values
-                                        , types = Set.insert exposedType.name acc.types
                                         , openTypes =
                                             case exposedType.open of
                                                 Just _ ->
@@ -466,13 +461,11 @@ importIndex moduleMapping import_ =
 
 explicitExposingIndexEmpty :
     { values : Set VarName
-    , types : Set VarName
     , openTypes : Set VarName
     , opaqueTypes : Set VarName
     }
 explicitExposingIndexEmpty =
     { values = Set.empty
-    , types = Set.empty
     , openTypes = Set.empty
     , opaqueTypes = Set.empty
     }
@@ -555,7 +548,8 @@ importExposesType import_ typeName =
             True
 
         ExposesExplicit e ->
-            Set.member typeName e.types
+            Set.member typeName e.openTypes
+                || Set.member typeName e.opaqueTypes
 
 
 couldBeConstructorName : VarName -> Bool
