@@ -2166,7 +2166,7 @@ unboundTypeVar generics annotations =
     let
         declared : Set String
         declared =
-            Set.fromList (List.map Node.value generics)
+            List.foldl (\(Node _ generic) set -> Set.insert generic set) Set.empty generics
     in
     annotations
         |> List.ExtraExtra.fastConcatMap typeVarsInAnnotation
