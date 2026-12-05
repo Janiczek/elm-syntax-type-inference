@@ -986,8 +986,8 @@ arraySetGrowing default index value array =
 
 {-| Remove each module (transitively) reachable from the supplied modules.
 -}
-invalidate : Dict ModuleId ProjectModule -> Set ModuleId -> Project -> Project
-invalidate modulesById directlyAffected (Project p) =
+invalidate : Dict ModuleId ProjectModule -> ModuleId -> Project -> Project
+invalidate modulesById moduleId (Project p) =
     let
         affected : Set ModuleId
         affected =
@@ -1000,7 +1000,7 @@ invalidate modulesById directlyAffected (Project p) =
                         Nothing ->
                             []
                 )
-                (Set.toList directlyAffected)
+                [ moduleId ]
                 Set.empty
 
         interfaces : Dict ModuleId ModuleInterface
@@ -1159,7 +1159,7 @@ addFile file (Project p) =
             in
             Ok
                 (invalidate modulesByIdWithFile
-                    (Set.singleton id)
+                    id
                     (Project
                         { moduleMapping = moduleMapping1
                         , modulesById = modulesByIdWithFile
@@ -1209,7 +1209,7 @@ removeFile moduleName ((Project p) as proj) =
                             p.importedBy
             in
             invalidate p.modulesById
-                (Set.singleton id)
+                id
                 (Project
                     { modulesById = modulesByIdWithoutFile
                     , importedBy = importedByWithoutFile
