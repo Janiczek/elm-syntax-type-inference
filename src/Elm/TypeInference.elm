@@ -1976,8 +1976,8 @@ gatherTypeAliases ctx file =
                             -- (eg. `type alias Foo = { a : Int }` lets you write `Foo 1`).
                             registerConstructor : MonoType -> StateM ()
                             registerConstructor aliasMono =
-                                case Node.value typeAlias.typeAnnotation of
-                                    TypeAnnotation.Record fields ->
+                                case typeAlias.typeAnnotation of
+                                    Node _ (TypeAnnotation.Record fields) ->
                                         fields
                                             |> State.traverse
                                                 (\(Node _ ( _, fieldType )) ->
