@@ -1988,13 +1988,14 @@ gatherTypeAliases ctx file =
                                                         Ok fieldValueType ->
                                                             State.pure fieldValueType
                                                 )
-                                            |> State.map
-                                                (\fieldTypes ->
-                                                    fieldTypes
-                                                        |> List.foldr (\fieldT acc -> Function { from = fieldT, to = acc }) aliasMono
-                                                )
                                             |> State.andThen
-                                                (\ctorType ->
+                                                (\fieldTypes ->
+                                                    let
+                                                        ctorType : MonoType
+                                                        ctorType =
+                                                            fieldTypes
+                                                                |> List.foldr (\fieldT acc -> Function { from = fieldT, to = acc }) aliasMono
+                                                    in
                                                     State.addGlobalBinding
                                                         ( moduleId, "", Node.value typeAlias.name )
                                                         (TypeI.closeOver ctorType)
