@@ -1170,9 +1170,9 @@ fromTypeAnnotation resolver (Node _ typeAnnotation) =
         recordBindings fields =
             fields
                 |> Result.Extra.foldlWhileOk
-                    (\(Node _ ( fieldNameNode, annotationNode )) acc ->
+                    (\(Node _ ( Node _ fieldName, annotationNode )) acc ->
                         fromTypeAnnotation resolver annotationNode
-                            |> Result.map (\type_ -> Dict.insert (Node.value fieldNameNode) type_ acc)
+                            |> Result.map (\type_ -> Dict.insert fieldName type_ acc)
                     )
                     Dict.empty
     in
@@ -1225,12 +1225,12 @@ fromTypeAnnotation resolver (Node _ typeAnnotation) =
             recordBindings fields
                 |> Result.map Record
 
-        TypeAnnotation.GenericRecord name fields ->
-            recordBindings (Node.value fields)
+        TypeAnnotation.GenericRecord (Node _ name) (Node _ fields) ->
+            recordBindings fields
                 |> Result.map
                     (\fields_ ->
                         ExtensibleRecord
-                            { extensionTypevar = TypeVar (TypeVar.parse (Node.value name))
+                            { extensionTypevar = TypeVar (TypeVar.parse name)
                             , fields = fields_
                             }
                     )
