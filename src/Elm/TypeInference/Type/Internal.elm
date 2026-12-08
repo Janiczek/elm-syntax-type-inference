@@ -1171,13 +1171,8 @@ fromTypeAnnotation resolver (Node _ typeAnnotation) =
             fields
                 |> Result.Extra.foldlWhileOk
                     (\(Node _ ( fieldNameNode, annotationNode )) acc ->
-                        let
-                            type_ : Result FromTypeAnnotationError MonoType
-                            type_ =
-                                fromTypeAnnotation resolver annotationNode
-                        in
-                        type_
-                            |> Result.map (\type__ -> Dict.insert (Node.value fieldNameNode) type__ acc)
+                        fromTypeAnnotation resolver annotationNode
+                            |> Result.map (\type_ -> Dict.insert (Node.value fieldNameNode) type_ acc)
                     )
                     Dict.empty
     in
