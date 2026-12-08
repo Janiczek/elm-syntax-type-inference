@@ -1269,14 +1269,11 @@ fromTypeAnnotationError err =
 fromPublicType : ModuleIds.Mapping -> Public.Type -> Maybe MonoType
 fromPublicType moduleMapping publicType =
     let
-        go : Public.Type -> Maybe MonoType
-        go =
-            fromPublicType moduleMapping
 
         goDict : Dict VarName Public.Type -> Maybe (Dict VarName MonoType)
         goDict fields =
             Dict.foldl
-                (\name t acc -> Maybe.map2 (Dict.insert name) (go t) acc)
+                (\name t acc -> Maybe.map2 (Dict.insert name) (fromPublicType moduleMapping t) acc)
                 (Just Dict.empty)
                 fields
     in
@@ -1285,7 +1282,7 @@ fromPublicType moduleMapping publicType =
             Just (TypeVar (TypeVar.parse name))
 
         Public.Function { from, to } ->
-            Maybe.map2 (\f t -> Function { from = f, to = t }) (go from) (go to)
+            Maybe.map2 (\f t -> Function { from = f, to = t }) (fromPublicType moduleMapping from) (fromPublicType moduleMapping to)
 
         Public.Int ->
             Just Int
@@ -1303,16 +1300,16 @@ fromPublicType moduleMapping publicType =
             Just Bool
 
         Public.List inner ->
-            Maybe.map List (go inner)
+            Maybe.map List (fromPublicType moduleMapping inner)
 
         Public.Unit ->
             Just Unit
 
         Public.Tuple2 a b ->
-            Maybe.map2 Tuple2 (go a) (go b)
+            Maybe.map2 Tuple2 (fromPublicType moduleMapping a) (fromPublicType moduleMapping b)
 
         Public.Tuple3 a b c ->
-            Maybe.map3 Tuple3 (go a) (go b) (go c)
+            Maybe.map3 Tuple3 (fromPublicType moduleMapping a) (fromPublicType moduleMapping b) (fromPublicType moduleMapping c)
 
         Public.Record { fields } ->
             Maybe.map Record (goDict fields)
@@ -1340,7 +1337,7 @@ fromPublicType moduleMapping publicType =
                 (FullModuleName.fromModuleName moduleName
                     |> Maybe.andThen (\full -> ModuleIds.getId full moduleMapping)
                 )
-                (List.foldr (\arg acc -> Maybe.map2 (::) (go arg) acc) (Just []) arguments)
+                (List.foldr (\arg acc -> Maybe.map2 (::) (fromPublicType moduleMapping arg) acc) (Just []) arguments)
 
         Public.WebGLShader r ->
             Maybe.map3
@@ -1351,9 +1348,9 @@ fromPublicType moduleMapping publicType =
                         , varyings = varyings
                         }
                 )
-                (go r.attributes)
-                (go r.uniforms)
-                (go r.varyings)
+                (fromPublicType moduleMapping r.attributes)
+                (fromPublicType moduleMapping r.uniforms)
+                (fromPublicType moduleMapping r.varyings)
 
 
 toPublicType : ModuleIds.Mapping -> { alreadyNormalized : Bool } -> MonoType -> Public.Type
