@@ -1163,19 +1163,6 @@ ordToName n =
 
 fromTypeAnnotation : TypeResolver -> Node TypeAnnotation -> Result FromTypeAnnotationError MonoType
 fromTypeAnnotation resolver (Node _ typeAnnotation) =
-    let
-        recordBindings :
-            List (Node ( Node String, Node TypeAnnotation ))
-            -> Result FromTypeAnnotationError (Dict VarName MonoType)
-        recordBindings fields =
-            fields
-                |> Result.Extra.foldlWhileOk
-                    (\(Node _ ( Node _ fieldName, annotationNode )) acc ->
-                        fromTypeAnnotation resolver annotationNode
-                            |> Result.map (\type_ -> Dict.insert fieldName type_ acc)
-                    )
-                    Dict.empty
-    in
     case typeAnnotation of
         TypeAnnotation.GenericType name ->
             Ok <| TypeVar (TypeVar.parse name)
@@ -1222,11 +1209,11 @@ fromTypeAnnotation resolver (Node _ typeAnnotation) =
             Err (ImpossibleAnnotation typeAnnotation)
 
         TypeAnnotation.Record fields ->
-            recordBindings fields
+            recordBindings resolver fields
                 |> Result.map Record
 
         TypeAnnotation.GenericRecord (Node _ name) (Node _ fields) ->
-            recordBindings fields
+            recordBindings resolver fields
                 |> Result.map
                     (\fields_ ->
                         ExtensibleRecord
@@ -1245,6 +1232,20 @@ fromTypeAnnotation resolver (Node _ typeAnnotation) =
                 )
                 (fromTypeAnnotation resolver from)
                 (fromTypeAnnotation resolver to)
+
+
+recordBindings :
+    TypeResolver
+    -> List (Node ( Node String, Node TypeAnnotation ))
+    -> Result FromTypeAnnotationError (Dict VarName MonoType)
+recordBindings resolver fields =
+    fields
+        |> Result.Extra.foldlWhileOk
+            (\(Node _ ( Node _ fieldName, annotationNode )) acc ->
+                fromTypeAnnotation resolver annotationNode
+                    |> Result.map (\type_ -> Dict.insert fieldName type_ acc)
+            )
+            Dict.empty
 
 
 {-| Convert a type-annotation conversion failure into an inference error.
