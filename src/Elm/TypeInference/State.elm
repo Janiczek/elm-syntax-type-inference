@@ -646,7 +646,7 @@ instantiateWithRenaming rigid (Forall boundVars monoType) =
         [] ->
             pure ( monoType, [] )
 
-        _ ->
+        _ :: _ ->
             \state0 ->
                 let
                     ( renaming, state1 ) =
