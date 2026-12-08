@@ -161,22 +161,13 @@ resolveGlobalVar ctx package moduleId name =
 
 {-| Resolves a value or operator symbol to its type.
 -}
-lookupVarOrOperator : Ctx -> Maybe FullModuleName -> VarName -> StateM MonoType
-lookupVarOrOperator ctx maybeModuleName name =
+lookupVarOrOperator : Ctx -> VarName -> StateM MonoType
+lookupVarOrOperator ctx name =
     State.do
         (ModuleLookup.wrapError
             ctx.thisModule
             name
-            (resolveVar ctx
-                (case maybeModuleName of
-                    Just moduleName ->
-                        FullModuleName.toModuleName moduleName
-
-                    Nothing ->
-                        []
-                )
-                name
-            )
+            (resolveVar ctx [] name)
         )
     <| \( package, moduleId ) ->
     resolveGlobalVar ctx package moduleId name
@@ -517,7 +508,7 @@ inferExpr ctx exprNode =
             State.do State.getNextIdAndTick <| \resultId ->
             State.do (inferExpr ctx e1) <| \( e1Id, e1Eqs ) ->
             State.do (inferExpr ctx e2) <| \( e2Id, e2Eqs ) ->
-            State.do (lookupVarOrOperator ctx Nothing operator) <| \operatorType ->
+            State.do (lookupVarOrOperator ctx operator) <| \operatorType ->
             finish <|
                 TypeEquation.append e1Eqs
                     (TypeEquation.append e2Eqs
@@ -578,7 +569,7 @@ inferExpr ctx exprNode =
                     )
 
         PrefixOperator operator ->
-            State.do (lookupVarOrOperator ctx Nothing operator) <| \operatorType ->
+            State.do (lookupVarOrOperator ctx operator) <| \operatorType ->
             finish (TypeEquation.single ( type_, operatorType, "Prefix operator: is a fn" ))
 
         Operator _ ->
@@ -810,7 +801,7 @@ inferExpr ctx exprNode =
                     State.lookupEnv ctx.thisModule.moduleName recordVar
 
                  else
-                    lookupVarOrOperator ctx Nothing recordVar
+                    lookupVarOrOperator ctx recordVar
                 )
             <| \recordVarType ->
             State.do (inferRecordSetters ctx fieldSetters) <| \( fields, eqs ) ->
