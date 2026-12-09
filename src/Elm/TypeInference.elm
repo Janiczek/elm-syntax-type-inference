@@ -1925,19 +1925,6 @@ solveModule ctx typeAliases file =
 
 gatherTypeAliases : ModuleCtx -> File -> StateM (Dict GlobalKey TypeAlias)
 gatherTypeAliases ctx file =
-    let
-        resolver : TypeResolver
-        resolver =
-            ctx.resolver
-
-        moduleName : FullModuleName
-        moduleName =
-            ctx.thisIndex.moduleName
-
-        moduleId : ModuleId
-        moduleId =
-            ctx.thisIndex.moduleId
-    in
     file.declarations
         |> State.foldl
             (\(Node _ declarationNode) accAcrossDeclarations ->
@@ -1946,7 +1933,7 @@ gatherTypeAliases ctx file =
                         let
                             toError : InferErrorDetails -> InferError
                             toError details =
-                                { moduleName = FullModuleName.toModuleName moduleName
+                                { moduleName = FullModuleName.toModuleName ctx.thisIndex.moduleName
                                 , declarationNames = [ Node.value typeAlias.name ]
                                 , details = details
                                 }
@@ -1965,7 +1952,7 @@ gatherTypeAliases ctx file =
                                             )
 
                                     Nothing ->
-                                        case TypeI.fromTypeAnnotation resolver typeAlias.typeAnnotation of
+                                        case TypeI.fromTypeAnnotation ctx.resolver typeAlias.typeAnnotation of
                                             Err fromTypeAnnotationError ->
                                                 State.error (toError (TypeI.fromTypeAnnotationError fromTypeAnnotationError))
 
@@ -1981,7 +1968,7 @@ gatherTypeAliases ctx file =
                                         fields
                                             |> State.traverse
                                                 (\(Node _ ( _, fieldType )) ->
-                                                    case TypeI.fromTypeAnnotation resolver fieldType of
+                                                    case TypeI.fromTypeAnnotation ctx.resolver fieldType of
                                                         Err fromTypeAnnotationError ->
                                                             State.error (toError (TypeI.fromTypeAnnotationError fromTypeAnnotationError))
 
@@ -1997,7 +1984,7 @@ gatherTypeAliases ctx file =
                                                                 |> List.foldr (\fieldT acc -> Function { from = fieldT, to = acc }) aliasMono
                                                     in
                                                     State.addGlobalBinding
-                                                        ( moduleId, "", Node.value typeAlias.name )
+                                                        ( ctx.thisIndex.moduleId, "", Node.value typeAlias.name )
                                                         (TypeI.closeOver ctorType)
                                                 )
 
@@ -2008,7 +1995,7 @@ gatherTypeAliases ctx file =
                         State.do (registerConstructor type__) <| \() ->
                         State.pure <|
                             Dict.insert
-                                ( moduleId, "", Node.value typeAlias.name )
+                                ( ctx.thisIndex.moduleId, "", Node.value typeAlias.name )
                                 { args = List.map (\(Node.Node _ generic) -> TypeVar.parse generic) typeAlias.generics
                                 , type_ = type__
                                 }
