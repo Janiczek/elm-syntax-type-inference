@@ -43,8 +43,8 @@ empty =
 
 
 single : TypeEquation -> Equations
-single eq =
-    One eq
+single =
+    One
 
 
 batch : List TypeEquation -> Equations
