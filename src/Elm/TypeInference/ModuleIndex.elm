@@ -94,7 +94,7 @@ fromFile moduleMapping file =
         decls : Declarations
         decls =
             List.foldl
-                (\(Node.Node _ declaration) acc -> addDeclaration declaration acc)
+                (\(Node _ declaration) acc -> addDeclaration declaration acc)
                 emptyDeclarations
                 file.declarations
 
@@ -225,9 +225,8 @@ addDeclaration decl acc =
 
         AliasDeclaration typeAlias ->
             let
-                name : VarName
-                name =
-                    Node.value typeAlias.name
+                (Node _ name) =
+                    typeAlias.name
 
                 isRecord : Bool
                 isRecord =
@@ -258,13 +257,12 @@ addDeclaration decl acc =
 
         CustomTypeDeclaration customType ->
             let
-                typeName : VarName
-                typeName =
-                    Node.value customType.name
+                (Node _ typeName) =
+                    customType.name
 
                 ctorNames : List VarName
                 ctorNames =
-                    List.map (\ctor -> Node.value (Node.value ctor).name) customType.constructors
+                    List.map (\(Node _ { name }) -> Node.value name) customType.constructors
             in
             { values = List.foldl Set.insert acc.values ctorNames
             , types = Set.insert typeName acc.types
@@ -290,9 +288,8 @@ addDeclaration decl acc =
 
         InfixDeclaration infix_ ->
             let
-                operator : VarName
-                operator =
-                    Node.value infix_.operator
+                (Node _ operator) =
+                    infix_.operator
             in
             { values = Set.insert operator acc.values
             , types = acc.types
@@ -330,8 +327,8 @@ exposedValues exposing_ decls =
         Explicit exposedNodes ->
             exposedNodes
                 |> List.foldl
-                    (\exposedNode acc ->
-                        case Node.value exposedNode of
+                    (\(Node _ exposed) acc ->
+                        case exposed of
                             Exposing.FunctionExpose fn ->
                                 Set.insert fn acc
 
@@ -372,8 +369,8 @@ exposedTypes exposing_ decls =
         Explicit exposedNodes ->
             exposedNodes
                 |> List.foldl
-                    (\exposedNode acc ->
-                        case Node.value exposedNode of
+                    (\(Node _ exposedNode) acc ->
+                        case exposedNode of
                             Exposing.TypeOrAliasExpose name ->
                                 Set.insert name acc
 
