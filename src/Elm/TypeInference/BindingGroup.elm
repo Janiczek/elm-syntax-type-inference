@@ -51,7 +51,7 @@ solveGroup cfg members =
                      (\member accAcrossMembers ->
                          State.map
                              (\memberEqs ->
-                                 List.foldr
+                                 List.foldl
                                      (\memberEq acc ->
                                          TypeEquation.dropLabel memberEq :: acc
                                      )
