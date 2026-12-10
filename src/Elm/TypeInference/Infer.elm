@@ -393,9 +393,8 @@ functionMember ctx declNode fn letDeclaration maybeAnnotated installFor =
     State.do (aliasImplementation declId fn.declaration) <| \impl ->
     State.do (aliasSignature declId fn.signature) <| \() ->
     let
-        varName : VarName
-        varName =
-            Node.value impl.name
+        (Node _ varName) =
+            impl.name
     in
     State.pure
         { id = declId
