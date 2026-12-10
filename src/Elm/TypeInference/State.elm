@@ -44,7 +44,7 @@ module Elm.TypeInference.State exposing
 
 import Dict exposing (Dict)
 import Elm.Syntax.FullModuleName as FullModuleName exposing (FullModuleName)
-import Elm.Syntax.Node as Node exposing (Node)
+import Elm.Syntax.Node exposing (Node(..))
 import Elm.Syntax.Range exposing (Range)
 import Elm.TypeInference.InferError exposing (InferError, InferErrorDetails(..))
 import Elm.TypeInference.ModuleIds as ModuleIds exposing (ModuleId)
@@ -346,9 +346,9 @@ getNodeIds =
 {-| Give the node a fresh type ID and remember it under the node's range.
 -}
 idForNode : Node a -> StateM Id
-idForNode node =
+idForNode (Node range _) =
     do getNextIdAndTick <| \theId ->
-    do (aliasNodeId (Node.range node) theId) <| \() ->
+    do (aliasNodeId range theId) <| \() ->
     pure theId
 
 
