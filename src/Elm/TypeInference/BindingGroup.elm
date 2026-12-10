@@ -75,7 +75,7 @@ solveGroup cfg members =
                     State.pureUnit
 
                 Nothing ->
-                    State.do (State.generalize member.letDeclaration (TypeI.id_ member.id)) <| \scheme ->
+                    State.do (State.generalize member.letDeclaration (TypeI.id_ member.id) >> Tuple.mapFirst Ok) <| \scheme ->
                     member.install scheme
         )
         members

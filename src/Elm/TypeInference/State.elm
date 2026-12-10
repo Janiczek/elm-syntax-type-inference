@@ -748,7 +748,7 @@ sameTypeVar ( style1, super1 ) ( style2, super2 ) =
                     False
 
 
-generalize : Maybe RangeLike -> MonoType -> StateM Type
+generalize : Maybe RangeLike -> MonoType -> State -> ( Type, State )
 generalize letDeclaration monoType =
     \state0 ->
         let
@@ -771,7 +771,7 @@ generalize letDeclaration monoType =
                     Nothing ->
                         state1
         in
-        ( Ok (Forall boundIds substitutedMono), state2 )
+        ( Forall boundIds substitutedMono, state2 )
 
 
 rememberQuantifiedByLet : RangeLike -> List TypeVar -> StateM ()
@@ -793,13 +793,7 @@ generalizeBinding letDeclaration var =
 
             Just (Forall _ mono) ->
                 let
-                    ( schemeResult, state1 ) =
+                    ( scheme, state1 ) =
                         generalize letDeclaration mono state0
                 in
-                case schemeResult of
-                    Err err ->
-                        -- impossible
-                        ( Err err, state1 )
-
-                    Ok scheme ->
-                        ( okUnit, stateAddBinding var scheme state1 )
+                ( okUnit, stateAddBinding var scheme state1 )
