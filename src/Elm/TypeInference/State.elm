@@ -8,7 +8,6 @@ module Elm.TypeInference.State exposing
     , andThen
     , createdIdCount
     , do
-    , empty
     , error
     , existsInEnv
     , foldl
@@ -33,7 +32,7 @@ module Elm.TypeInference.State exposing
     , rememberQuantifiedByLet
     , run
     , setIdToCurrentLetRank
-    , test_initFull
+    , tickNextId
     , traverse
     , traverseUnit
     , withDeeperLetRank
@@ -263,40 +262,12 @@ modify fn =
     \state -> ( okUnit, fn state )
 
 
-empty : State
-empty =
-    { nextId = 0
-    , nodeIds = Dict.empty
-    , lexicalEnv = Dict.empty
-    , globalEnv = Dict.empty
-    , subst = SubstitutionMap.empty
-    , letRank = 0
-    , naming = Naming.empty
-    }
-
-
 init : Dict GlobalKey Type -> State
 init globalEnv =
     { nextId = 0
     , nodeIds = Dict.empty
     , lexicalEnv = Dict.empty
     , globalEnv = globalEnv
-    , subst = SubstitutionMap.empty
-    , letRank = 0
-    , naming = Naming.empty
-    }
-
-
-test_initFull :
-    { lexicalEnv : Dict VarName Type
-    , globalEnv : Dict GlobalKey Type
-    }
-    -> State
-test_initFull env =
-    { nextId = 0
-    , nodeIds = Dict.empty
-    , lexicalEnv = env.lexicalEnv
-    , globalEnv = env.globalEnv
     , subst = SubstitutionMap.empty
     , letRank = 0
     , naming = Naming.empty

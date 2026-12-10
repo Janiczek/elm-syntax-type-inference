@@ -2600,12 +2600,7 @@ runUnify typeAliases eqs =
         \() ->
             State.getSubst
     )
-        |> State.run
-            (State.test_initFull
-                { lexicalEnv = Dict.empty
-                , globalEnv = Dict.empty
-                }
-            )
+        |> State.run (State.init Dict.empty)
 
 
 {-| Temporary suite before we refactor/fix `Type.fromTypeAnnotation`'s
@@ -3464,7 +3459,7 @@ instantiateIdCollisionRegression =
                     ]
                     (TypeI.Tuple2 (generatedVar 5) (generatedVar 0))
                 )
-                |> State.run State.empty
+                |> State.run (State.init Dict.empty)
                 |> Expect.equal
                     (Ok
                         (TypeI.Tuple2
