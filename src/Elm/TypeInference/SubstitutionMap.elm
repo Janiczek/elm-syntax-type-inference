@@ -116,8 +116,12 @@ getSlot : TypeVar -> SubstitutionMap -> Maybe Slot
 getSlot ( style, super ) store =
     case style of
         Generated theId ->
-            Array.get theId store.slotsGen
-                |> Maybe.andThen identity
+            case Array.get theId store.slotsGen of
+                Nothing ->
+                    Nothing
+
+                Just just ->
+                    just
 
         Named name ->
             Dict.get (TypeVar.namedKeyFrom name super) store.slotsNamed
