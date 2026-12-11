@@ -568,9 +568,7 @@ lowerLetRanksTo targetLetRank type_ store =
                 store
 
         Function { from, to } ->
-            store
-                |> lowerLetRanksTo targetLetRank from
-                |> lowerLetRanksTo targetLetRank to
+            lowerLetRanksTo targetLetRank to (lowerLetRanksTo targetLetRank from store)
 
         Int ->
             store
@@ -594,15 +592,10 @@ lowerLetRanksTo targetLetRank type_ store =
             store
 
         Tuple2 t1 t2 ->
-            store
-                |> lowerLetRanksTo targetLetRank t1
-                |> lowerLetRanksTo targetLetRank t2
+            lowerLetRanksTo targetLetRank t2 (lowerLetRanksTo targetLetRank t1 store)
 
         Tuple3 t1 t2 t3 ->
-            store
-                |> lowerLetRanksTo targetLetRank t1
-                |> lowerLetRanksTo targetLetRank t2
-                |> lowerLetRanksTo targetLetRank t3
+            lowerLetRanksTo targetLetRank t3 (lowerLetRanksTo targetLetRank t2 (lowerLetRanksTo targetLetRank t1 store))
 
         Record fields ->
             lowerLetRanksInFieldsTo targetLetRank fields store
@@ -616,10 +609,7 @@ lowerLetRanksTo targetLetRank type_ store =
             List.foldl (\arg storeAcc -> lowerLetRanksTo targetLetRank arg storeAcc) store r.args
 
         WebGLShader r ->
-            store
-                |> lowerLetRanksTo targetLetRank r.attributes
-                |> lowerLetRanksTo targetLetRank r.uniforms
-                |> lowerLetRanksTo targetLetRank r.varyings
+            lowerLetRanksTo targetLetRank r.varyings (lowerLetRanksTo targetLetRank r.uniforms (lowerLetRanksTo targetLetRank r.attributes store))
 
 
 lowerLetRanksInFieldsTo : LetRank -> Dict VarName MonoType -> SubstitutionMap -> SubstitutionMap
