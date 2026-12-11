@@ -6,13 +6,13 @@ module Elm.TypeInference.SubstitutionMap exposing
     , bindRoot
     , empty
     , forLookup
-    , preferredNameOf
     , isRigid
     , letRankOf
     , linkTo
+    , preferredNameOf
     , resolveVar
-    , setPreferredName
     , setIdLetRank
+    , setPreferredName
     , stampIdAtLetRank
     , substitute
     , substituteMono
