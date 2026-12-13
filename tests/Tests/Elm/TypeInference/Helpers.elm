@@ -36,6 +36,7 @@ type TestError
     | MissingDependencySources (Dict String (List String))
     | CouldntFindMainModule
     | CouldntFindMainDeclaration
+    | CouldntFindRange
 
 
 mainModule : ModuleName
@@ -109,7 +110,7 @@ mapLookupError err =
             CouldntFindMainModule
 
         RangeNotFound ->
-            CouldntFindMainDeclaration
+            CouldntFindRange
 
         _ ->
             CouldntInfer err
