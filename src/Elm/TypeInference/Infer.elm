@@ -550,14 +550,19 @@ inferExpr ctx ((Node _ expr) as exprNode) =
             State.do (inferExpr ctx e1) <| \( id1, eqs1 ) ->
             State.do (inferExpr ctx e2) <| \( id2, eqs2 ) ->
             State.do (inferExpr ctx e3) <| \( id3, eqs3 ) ->
+            let
+                id2Type : MonoType
+                id2Type =
+                    TypeI.id_ id2
+            in
             finish <|
                 TypeEquation.append eqs1
                     (TypeEquation.append eqs2
                         (TypeEquation.append eqs3
                             (TypeEquation.batch
                                 [ ( TypeI.id_ id1, Bool, "If: condition = bool" )
-                                , ( TypeI.id_ id2, TypeI.id_ id3, "If: then = else" )
-                                , ( TypeI.id_ id2, type_, "If: then = result" )
+                                , ( id2Type, TypeI.id_ id3, "If: then = else" )
+                                , ( id2Type, type_, "If: then = result" )
                                 ]
                             )
                         )
@@ -660,10 +665,14 @@ inferExpr ctx ((Node _ expr) as exprNode) =
                         TypeEquation.empty
                         caseInferreds
 
+                scrutineeTypeId : MonoType
+                scrutineeTypeId =
+                    TypeI.id_ scrutineeId
+
                 ( scrutineeEquations, bodyEquations ) =
                     List.foldr
                         (\( ( patternId, bodyId ), _ ) ( scruts, bodies ) ->
-                            ( ( TypeI.id_ scrutineeId
+                            ( ( scrutineeTypeId
                               , TypeI.id_ patternId
                               , "Case: scrutinee = branch pattern"
                               )
