@@ -5821,7 +5821,7 @@ thing =
                                                     Expect.equal (Type.toString sparseType) (Type.toString bulkType)
 
                                                 Err err ->
-                                                    Expect.fail ("sparse getType failed: " ++ Debug.toString err)
+                                                    Expect.fail ("sparse getType failed:\n  Range: " ++ Debug.toString range ++ "\n  Error: " ++ Debug.toString err ++ "\n  Expected: " ++ Type.toString bulkType)
                                 in
                                 Expect.all
                                     ((\() -> Expect.equal True (not (List.isEmpty pairs)))
