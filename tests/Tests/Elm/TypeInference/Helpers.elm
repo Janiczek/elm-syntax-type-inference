@@ -19,7 +19,7 @@ import Elm.Syntax.Declaration as Declaration exposing (Declaration)
 import Elm.Syntax.File exposing (File)
 import Elm.Syntax.File.Extra as FileExtra
 import Elm.Syntax.ModuleName exposing (ModuleName)
-import Elm.Syntax.Node as Node
+import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Range exposing (Range)
 import Elm.TypeInference exposing (Dependency)
 import Elm.TypeInference.InferError exposing (InferError, InferErrorDetails(..))
@@ -36,6 +36,7 @@ type TestError
     | MissingDependencySources (Dict String (List String))
     | CouldntFindMainModule
     | CouldntFindMainDeclaration
+    | CouldntFindRange
 
 
 mainModule : ModuleName
@@ -109,7 +110,7 @@ mapLookupError err =
             CouldntFindMainModule
 
         RangeNotFound ->
-            CouldntFindMainDeclaration
+            CouldntFindRange
 
         _ ->
             CouldntInfer err
@@ -138,11 +139,11 @@ main =
                     |> Result.andThen
                         (\proj ->
                             file.declarations
-                                |> List.Extra.find (\declNode -> getFunctionName (Node.value declNode) == Just "main")
+                                |> List.Extra.find (\declNode -> getFunctionName declNode == Just "main")
                                 |> Result.fromMaybe CouldntFindMainDeclaration
                                 |> Result.andThen
-                                    (\mainNode ->
-                                        lookupType mainModule (Node.range mainNode) proj
+                                    (\(Node mainRange _) ->
+                                        lookupType mainModule mainRange proj
                                     )
                         )
             )
@@ -236,11 +237,11 @@ getDeclTypeAndProject currentPackage directDependencies dependencies modules mod
                                 |> Result.andThen
                                     (\file ->
                                         file.declarations
-                                            |> List.Extra.find (\declNode -> getFunctionName (Node.value declNode) == Just declName)
+                                            |> List.Extra.find (\declNode -> getFunctionName declNode == Just declName)
                                             |> Result.fromMaybe CouldntFindMainDeclaration
                                             |> Result.andThen
-                                                (\declNode ->
-                                                    Elm.TypeInference.getType moduleName (Node.range declNode) proj
+                                                (\(Node declRange _) ->
+                                                    Elm.TypeInference.getType moduleName declRange proj
                                                         |> (\( result, newProj ) ->
                                                                 result
                                                                     |> Result.mapError mapLookupError
@@ -252,8 +253,8 @@ getDeclTypeAndProject currentPackage directDependencies dependencies modules mod
             )
 
 
-getFunctionName : Declaration -> Maybe String
-getFunctionName decl =
+getFunctionName : Node Declaration -> Maybe String
+getFunctionName (Node _ decl) =
     case decl of
         Declaration.FunctionDeclaration fn ->
             fn.declaration

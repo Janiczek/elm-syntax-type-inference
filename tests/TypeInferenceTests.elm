@@ -655,7 +655,7 @@ main rec = { rec | a = 1 }"""
                             |> Tuple.first
                             |> Result.map isNumberLikeResult
                             |> Expect.equal (Ok True)
-        , Test.test "signature node and signature name node share the declared type" <|
+        , Test.test "signature node and signature name node share the declared type (top-level)" <|
             \() ->
                 --     00000000011
                 --     12345678901
@@ -693,6 +693,54 @@ main = 1"""
                                     proj
                                     |> Tuple.first
                                     |> Expect.equal (Ok Int)
+                            ]
+                            ()
+        , Test.test "signature node and signature name node share the declared type (let function)" <|
+            \() ->
+                --     0000000001111111111
+                --     1234567890123456789
+                --     main : Int
+                --     main =
+                --         let
+                --             char : Char
+                --             char = 'c'
+                --             ^^^^^^^^^^^ signature node (row 4, cols 9-20)
+                --             ^^^^       signature name node (row 4, cols 9-13)
+                --         in
+                --         a
+                let
+                    source : String
+                    source =
+                        """module Main exposing (main)
+main =
+    let
+        char : Char
+        char = 'c'
+    in
+    char"""
+                in
+                case source |> buildMainModuleProject of
+                    Err err ->
+                        Expect.fail ("Should infer: " ++ Debug.toString err)
+
+                    Ok ( _, proj ) ->
+                        Expect.all
+                            [ \_ ->
+                                Elm.TypeInference.getType [ "Main" ]
+                                    { start = { row = 4, column = 9 }
+                                    , end = { row = 4, column = 20 }
+                                    }
+                                    proj
+                                    |> Tuple.first
+                                    |> Expect.equal (Ok Char)
+                            , \_ ->
+                                Elm.TypeInference.getType [ "Main" ]
+                                    { start = { row = 4, column = 9 }
+                                    , end = { row = 4, column = 13 }
+                                    }
+                                    proj
+                                    |> Tuple.first
+                                    |> Expect.equal (Ok Char)
                             ]
                             ()
         , Test.test "custom-type declaration nodes have no entry" <|
@@ -5821,7 +5869,7 @@ thing =
                                                     Expect.equal (Type.toString sparseType) (Type.toString bulkType)
 
                                                 Err err ->
-                                                    Expect.fail ("sparse getType failed: " ++ Debug.toString err)
+                                                    Expect.fail ("sparse getType failed:\n  Range: " ++ Debug.toString range ++ "\n  Error: " ++ Debug.toString err ++ "\n  Expected: " ++ Type.toString bulkType)
                                 in
                                 Expect.all
                                     ((\() -> Expect.equal True (not (List.isEmpty pairs)))
