@@ -51,7 +51,7 @@ solveGroup cfg members =
                      (\member accAcrossMembers ->
                          State.map
                              (\memberEqs ->
-                                 List.foldr
+                                 List.foldl
                                      (\memberEq acc ->
                                          TypeEquation.dropLabel memberEq :: acc
                                      )
@@ -75,7 +75,7 @@ solveGroup cfg members =
                     State.pureUnit
 
                 Nothing ->
-                    State.do (State.generalize member.letDeclaration (TypeI.id_ member.id)) <| \scheme ->
+                    State.do (State.generalize member.letDeclaration (TypeI.id_ member.id) >> Tuple.mapFirst Ok) <| \scheme ->
                     member.install scheme
         )
         members

@@ -8,7 +8,6 @@ module Elm.TypeInference.State exposing
     , andThen
     , createdIdCount
     , do
-    , empty
     , error
     , existsInEnv
     , foldl
@@ -33,7 +32,7 @@ module Elm.TypeInference.State exposing
     , rememberQuantifiedByLet
     , run
     , setIdToCurrentLetRank
-    , test_initFull
+    , tickNextId
     , traverse
     , traverseUnit
     , withDeeperLetRank
@@ -45,7 +44,7 @@ module Elm.TypeInference.State exposing
 
 import Dict exposing (Dict)
 import Elm.Syntax.FullModuleName as FullModuleName exposing (FullModuleName)
-import Elm.Syntax.Node as Node exposing (Node)
+import Elm.Syntax.Node exposing (Node(..))
 import Elm.Syntax.Range exposing (Range)
 import Elm.TypeInference.InferError exposing (InferError, InferErrorDetails(..))
 import Elm.TypeInference.ModuleIds as ModuleIds exposing (ModuleId)
@@ -147,9 +146,10 @@ error error_ =
     \s -> ( Err error_, s )
 
 
-run : State -> StateM a -> ( Result InferError a, State )
+run : State -> StateM a -> Result InferError a
 run state stateFn =
     stateFn state
+        |> Tuple.first
 
 
 map : (a -> b) -> StateM a -> StateM b
@@ -202,8 +202,8 @@ foldlHelp reduce acc list state =
 
         x :: rest ->
             case reduce x acc state of
-                ( (Err _) as err, newState ) ->
-                    ( err, newState )
+                ( Err _, _ ) as reduced ->
+                    reduced
 
                 ( Ok b, newState ) ->
                     foldlHelp reduce b rest newState
@@ -245,8 +245,8 @@ traverseUnitHelp f list state =
 
         x :: rest ->
             case f x state of
-                ( (Err _) as err, newState ) ->
-                    ( err, newState )
+                ( Err _, _ ) as res ->
+                    res
 
                 ( Ok (), newState ) ->
                     traverseUnitHelp f rest newState
@@ -262,40 +262,12 @@ modify fn =
     \state -> ( okUnit, fn state )
 
 
-empty : State
-empty =
-    { nextId = 0
-    , nodeIds = Dict.empty
-    , lexicalEnv = Dict.empty
-    , globalEnv = Dict.empty
-    , subst = SubstitutionMap.empty
-    , letRank = 0
-    , naming = Naming.empty
-    }
-
-
 init : Dict GlobalKey Type -> State
 init globalEnv =
     { nextId = 0
     , nodeIds = Dict.empty
     , lexicalEnv = Dict.empty
     , globalEnv = globalEnv
-    , subst = SubstitutionMap.empty
-    , letRank = 0
-    , naming = Naming.empty
-    }
-
-
-test_initFull :
-    { lexicalEnv : Dict VarName Type
-    , globalEnv : Dict GlobalKey Type
-    }
-    -> State
-test_initFull env =
-    { nextId = 0
-    , nodeIds = Dict.empty
-    , lexicalEnv = env.lexicalEnv
-    , globalEnv = env.globalEnv
     , subst = SubstitutionMap.empty
     , letRank = 0
     , naming = Naming.empty
@@ -374,9 +346,9 @@ getNodeIds =
 {-| Give the node a fresh type ID and remember it under the node's range.
 -}
 idForNode : Node a -> StateM Id
-idForNode node =
+idForNode (Node range _) =
     do getNextIdAndTick <| \theId ->
-    do (aliasNodeId (Node.range node) theId) <| \() ->
+    do (aliasNodeId range theId) <| \() ->
     pure theId
 
 
@@ -645,7 +617,7 @@ instantiateWithRenaming rigid (Forall boundVars monoType) =
         [] ->
             pure ( monoType, [] )
 
-        _ ->
+        _ :: _ ->
             \state0 ->
                 let
                     ( renaming, state1 ) =
@@ -776,7 +748,7 @@ sameTypeVar ( style1, super1 ) ( style2, super2 ) =
                     False
 
 
-generalize : Maybe RangeLike -> MonoType -> StateM Type
+generalize : Maybe RangeLike -> MonoType -> State -> ( Type, State )
 generalize letDeclaration monoType =
     \state0 ->
         let
@@ -799,7 +771,7 @@ generalize letDeclaration monoType =
                     Nothing ->
                         state1
         in
-        ( Ok (Forall boundIds substitutedMono), state2 )
+        ( Forall boundIds substitutedMono, state2 )
 
 
 rememberQuantifiedByLet : RangeLike -> List TypeVar -> StateM ()
@@ -821,13 +793,7 @@ generalizeBinding letDeclaration var =
 
             Just (Forall _ mono) ->
                 let
-                    ( schemeResult, state1 ) =
+                    ( scheme, state1 ) =
                         generalize letDeclaration mono state0
                 in
-                case schemeResult of
-                    Err err ->
-                        -- impossible
-                        ( Err err, state1 )
-
-                    Ok scheme ->
-                        ( okUnit, stateAddBinding var scheme state1 )
+                ( okUnit, stateAddBinding var scheme state1 )

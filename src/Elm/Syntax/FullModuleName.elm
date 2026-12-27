@@ -23,8 +23,8 @@ type alias FullModuleName =
 
 -}
 fromModuleName : ModuleName -> Maybe FullModuleName
-fromModuleName moduleName =
-    NonemptyList.fromList moduleName
+fromModuleName =
+    NonemptyList.fromList
 
 
 {-|
@@ -33,8 +33,8 @@ fromModuleName moduleName =
 
 -}
 fromString : String -> FullModuleName
-fromString string =
-    NonemptyList.singleton string
+fromString =
+    NonemptyList.singleton
 
 
 {-|
@@ -45,9 +45,12 @@ fromString string =
 -}
 fromModuleName_ : ModuleName -> FullModuleName
 fromModuleName_ moduleName =
-    moduleName
-        |> fromModuleName
-        |> Maybe.withDefault (fromString "<BUG> The file didn't have a proper module name")
+    case fromModuleName moduleName of
+        Just fullModuleName ->
+            fullModuleName
+
+        Nothing ->
+            fromString "<BUG> The file didn't have a proper module name"
 
 
 {-|
@@ -66,8 +69,8 @@ fromDotted dotted =
 
 -}
 toModuleName : FullModuleName -> ModuleName
-toModuleName fullModuleName =
-    NonemptyList.toList fullModuleName
+toModuleName =
+    NonemptyList.toList
 
 
 {-|

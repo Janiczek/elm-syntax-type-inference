@@ -4,8 +4,8 @@ module Elm.TypeInference.TypeVar exposing
     , SuperType(..)
     , TypeVar
     , TypeVarStyle(..)
-    , genKeyFrom
     , deduplicate
+    , genKeyFrom
     , isNamedVar
     , namedKeyFrom
     , parse
@@ -15,7 +15,6 @@ module Elm.TypeInference.TypeVar exposing
 
 {-| -}
 
-import List.Extra
 import Set exposing (Set)
 
 
@@ -47,63 +46,40 @@ type SuperType
 
 toString : TypeVar -> String
 toString ( style, super ) =
-    let
-        prefix : String
-        prefix =
-            case super of
-                Normal ->
-                    ""
+    case super of
+        Normal ->
+            case style of
+                Generated theId ->
+                    "#" ++ String.fromInt theId
 
-                _ ->
-                    superTypeToString super
-    in
-    case ( super, style ) of
-        ( Normal, Generated theId ) ->
-            "#" ++ String.fromInt theId
+                Named name ->
+                    name
 
-        ( Normal, Named name ) ->
-            name
+        _ ->
+            case style of
+                Generated theId ->
+                    superTypeToString super ++ "#" ++ String.fromInt theId
 
-        ( _, Generated theId ) ->
-            prefix ++ "#" ++ String.fromInt theId
-
-        ( _, Named name ) ->
-            prefix ++ name
+                Named name ->
+                    superTypeToString super ++ name
 
 
 parse : String -> TypeVar
 parse name =
-    let
-        maybeConstrained : Maybe ( TypeVarStyle, SuperType )
-        maybeConstrained =
-            typeVariableConstraintPrefixes
-                |> List.Extra.findMap
-                    (\( prefix, super ) ->
-                        if String.startsWith prefix name then
-                            Just
-                                ( Named (String.dropLeft (String.length prefix) name)
-                                , super
-                                )
+    if String.startsWith "compappend" name then
+        ( Named (String.dropLeft 10 name), CompAppend )
 
-                        else
-                            Nothing
-                    )
-    in
-    case maybeConstrained of
-        Just constrained ->
-            constrained
+    else if String.startsWith "comparable" name then
+        ( Named (String.dropLeft 10 name), Comparable )
 
-        Nothing ->
-            ( Named name, Normal )
+    else if String.startsWith "appendable" name then
+        ( Named (String.dropLeft 10 name), Appendable )
 
+    else if String.startsWith "number" name then
+        ( Named (String.dropLeft 6 name), Number )
 
-typeVariableConstraintPrefixes : List ( String, SuperType )
-typeVariableConstraintPrefixes =
-    [ ( "compappend", CompAppend )
-    , ( "comparable", Comparable )
-    , ( "appendable", Appendable )
-    , ( "number", Number )
-    ]
+    else
+        ( Named name, Normal )
 
 
 isNamedVar : TypeVar -> Bool

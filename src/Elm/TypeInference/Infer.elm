@@ -22,7 +22,7 @@ import Elm.Syntax.Expression as Expression exposing (Expression(..), LetDeclarat
 import Elm.Syntax.Expression.Extra exposing (functionName, referencedNames)
 import Elm.Syntax.FullModuleName as FullModuleName exposing (FullModuleName)
 import Elm.Syntax.ModuleName exposing (ModuleName)
-import Elm.Syntax.Node as Node exposing (Node)
+import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Pattern exposing (Pattern(..))
 import Elm.Syntax.Pattern.Extra
 import Elm.Syntax.Signature exposing (Signature)
@@ -161,22 +161,13 @@ resolveGlobalVar ctx package moduleId name =
 
 {-| Resolves a value or operator symbol to its type.
 -}
-lookupVarOrOperator : Ctx -> Maybe FullModuleName -> VarName -> StateM MonoType
-lookupVarOrOperator ctx maybeModuleName name =
+lookupVarOrOperator : Ctx -> VarName -> StateM MonoType
+lookupVarOrOperator ctx name =
     State.do
         (ModuleLookup.wrapError
             ctx.thisModule
             name
-            (resolveVar ctx
-                (case maybeModuleName of
-                    Just moduleName ->
-                        FullModuleName.toModuleName moduleName
-
-                    Nothing ->
-                        []
-                )
-                name
-            )
+            (resolveVar ctx [] name)
         )
     <| \( package, moduleId ) ->
     resolveGlobalVar ctx package moduleId name
@@ -259,13 +250,8 @@ aliasImplementation :
     Id
     -> Node Expression.FunctionImplementation
     -> StateM Expression.FunctionImplementation
-aliasImplementation declId implNode =
-    let
-        impl : Expression.FunctionImplementation
-        impl =
-            Node.value implNode
-    in
-    State.do (State.aliasNodeId (Node.range implNode) declId) <| \() ->
+aliasImplementation declId (Node implRange impl) =
+    State.do (State.aliasNodeId implRange declId) <| \() ->
     State.do (State.aliasNodeId (Node.range impl.name) declId) <| \() ->
     State.pure impl
 
@@ -276,9 +262,9 @@ aliasSignature declId maybeSigNode =
         Nothing ->
             State.pureUnit
 
-        Just sigNode ->
-            State.do (State.aliasNodeId (Node.range sigNode) declId) <| \() ->
-            State.aliasNodeId (Node.range (Node.value sigNode).name) declId
+        Just (Node sigRange sig) ->
+            State.do (State.aliasNodeId sigRange declId) <| \() ->
+            State.aliasNodeId (Node.range sig.name) declId
 
 
 inferFnImplementation : Ctx -> Id -> Expression.FunctionImplementation -> StateM Equations
@@ -302,13 +288,8 @@ annotationType ctx maybeSigNode =
         Nothing ->
             State.pure Nothing
 
-        Just sigNode ->
-            case
-                Node.value sigNode
-                    |> .typeAnnotation
-                    |> Node.value
-                    |> TypeI.fromTypeAnnotation (typeResolver ctx)
-            of
+        Just (Node _ { typeAnnotation }) ->
+            case TypeI.fromTypeAnnotation (typeResolver ctx) typeAnnotation of
                 Err fromTypeAnnotationError ->
                     State.error (toError ctx (TypeI.fromTypeAnnotationError fromTypeAnnotationError))
 
@@ -412,9 +393,8 @@ functionMember ctx declNode fn letDeclaration maybeAnnotated installFor =
     State.do (aliasImplementation declId fn.declaration) <| \impl ->
     State.do (aliasSignature declId fn.signature) <| \() ->
     let
-        varName : VarName
-        varName =
-            Node.value impl.name
+        (Node _ varName) =
+            impl.name
     in
     State.pure
         { id = declId
@@ -459,8 +439,8 @@ topLevelMember ctx declNode fn =
 
 
 letDeclarationRange : Node LetDeclaration -> RangeLike
-letDeclarationRange declNode =
-    RangeLike.fromRange (Node.range declNode)
+letDeclarationRange (Node declRange _) =
+    RangeLike.fromRange declRange
 
 
 {-| A `let..in` function declaration. Adds a binding to lexical `lexicalEnv`
@@ -481,7 +461,7 @@ letFunctionMember ctx annotatedByName declNode fn =
 
 
 inferExpr : Ctx -> Node Expression -> StateM Inferred
-inferExpr ctx exprNode =
+inferExpr ctx ((Node _ expr) as exprNode) =
     State.do (State.idForNode exprNode) <| \exprId ->
     let
         type_ : MonoType
@@ -492,7 +472,7 @@ inferExpr ctx exprNode =
         finish eqs =
             State.pure ( exprId, eqs )
     in
-    case Node.value exprNode of
+    case expr of
         UnitExpr ->
             finish (TypeEquation.single ( type_, Unit, "Unit" ))
 
@@ -522,7 +502,7 @@ inferExpr ctx exprNode =
             State.do State.getNextIdAndTick <| \resultId ->
             State.do (inferExpr ctx e1) <| \( e1Id, e1Eqs ) ->
             State.do (inferExpr ctx e2) <| \( e2Id, e2Eqs ) ->
-            State.do (lookupVarOrOperator ctx Nothing operator) <| \operatorType ->
+            State.do (lookupVarOrOperator ctx operator) <| \operatorType ->
             finish <|
                 TypeEquation.append e1Eqs
                     (TypeEquation.append e2Eqs
@@ -569,21 +549,26 @@ inferExpr ctx exprNode =
             State.do (inferExpr ctx e1) <| \( id1, eqs1 ) ->
             State.do (inferExpr ctx e2) <| \( id2, eqs2 ) ->
             State.do (inferExpr ctx e3) <| \( id3, eqs3 ) ->
+            let
+                id2Type : MonoType
+                id2Type =
+                    TypeI.id_ id2
+            in
             finish <|
                 TypeEquation.append eqs1
                     (TypeEquation.append eqs2
                         (TypeEquation.append eqs3
                             (TypeEquation.batch
                                 [ ( TypeI.id_ id1, Bool, "If: condition = bool" )
-                                , ( TypeI.id_ id2, TypeI.id_ id3, "If: then = else" )
-                                , ( TypeI.id_ id2, type_, "If: then = result" )
+                                , ( id2Type, TypeI.id_ id3, "If: then = else" )
+                                , ( id2Type, type_, "If: then = result" )
                                 ]
                             )
                         )
                     )
 
         PrefixOperator operator ->
-            State.do (lookupVarOrOperator ctx Nothing operator) <| \operatorType ->
+            State.do (lookupVarOrOperator ctx operator) <| \operatorType ->
             finish (TypeEquation.single ( type_, operatorType, "Prefix operator: is a fn" ))
 
         Operator _ ->
@@ -679,10 +664,14 @@ inferExpr ctx exprNode =
                         TypeEquation.empty
                         caseInferreds
 
+                scrutineeTypeId : MonoType
+                scrutineeTypeId =
+                    TypeI.id_ scrutineeId
+
                 ( scrutineeEquations, bodyEquations ) =
                     List.foldr
                         (\( ( patternId, bodyId ), _ ) ( scruts, bodies ) ->
-                            ( ( TypeI.id_ scrutineeId
+                            ( ( scrutineeTypeId
                               , TypeI.id_ patternId
                               , "Case: scrutinee = branch pattern"
                               )
@@ -755,13 +744,13 @@ inferExpr ctx exprNode =
                         )
                     )
 
-        RecordAccess recordNode fieldNameNode ->
+        RecordAccess recordNode (Node fieldNameRange fieldName) ->
             State.do (inferExpr ctx recordNode) <| \( recordNodeId, recordEqs ) ->
             State.do State.getNextIdAndTick <| \extensibleRecordId ->
             State.do State.getNextIdAndTick <| \resultId ->
             -- The field-name node has the field's type, which is the type of
             -- the whole access expression.
-            State.do (State.aliasNodeId (Node.range fieldNameNode) resultId) <| \() ->
+            State.do (State.aliasNodeId fieldNameRange resultId) <| \() ->
             finish <|
                 TypeEquation.append
                     (TypeEquation.batch
@@ -769,10 +758,7 @@ inferExpr ctx exprNode =
                         , ( TypeI.id_ recordNodeId
                           , ExtensibleRecord
                                 { extensionTypevar = TypeI.id_ extensibleRecordId
-                                , fields =
-                                    Dict.singleton
-                                        (Node.value fieldNameNode)
-                                        (TypeI.id_ resultId)
+                                , fields = Dict.singleton fieldName (TypeI.id_ resultId)
                                 }
                           , "Record access: left is a record"
                           )
@@ -801,12 +787,7 @@ inferExpr ctx exprNode =
                     ]
                 )
 
-        RecordUpdateExpression recordVarNode fieldSetters ->
-            let
-                recordVar : VarName
-                recordVar =
-                    Node.value recordVarNode
-            in
+        RecordUpdateExpression ((Node _ recordVar) as recordVarNode) fieldSetters ->
             State.do State.getNextIdAndTick <| \recordId ->
             State.do (State.idForNode recordVarNode) <| \recordVarNodeId ->
             State.do (State.existsInEnv recordVar) <| \isLexical ->
@@ -815,7 +796,7 @@ inferExpr ctx exprNode =
                     State.lookupEnv ctx.thisModule.moduleName recordVar
 
                  else
-                    lookupVarOrOperator ctx Nothing recordVar
+                    lookupVarOrOperator ctx recordVar
                 )
             <| \recordVarType ->
             State.do (inferRecordSetters ctx fieldSetters) <| \( fields, eqs ) ->
@@ -885,15 +866,11 @@ inferRecordSetters :
 inferRecordSetters ctx fieldSetters =
     fieldSetters
         |> State.foldl
-            (\fieldSetterNode ( fields, allEqs ) ->
-                let
-                    ( fieldNameNode, fieldExprNode ) =
-                        Node.value fieldSetterNode
-                in
+            (\(Node _ ( Node fieldNameRange fieldName, fieldExprNode )) ( fields, allEqs ) ->
                 State.do (inferExpr ctx fieldExprNode) <| \( fieldId, eqs ) ->
-                State.do (State.aliasNodeId (Node.range fieldNameNode) fieldId) <| \() ->
+                State.do (State.aliasNodeId fieldNameRange fieldId) <| \() ->
                 State.pure
-                    ( Dict.insert (Node.value fieldNameNode) (TypeI.id_ fieldId) fields
+                    ( Dict.insert fieldName (TypeI.id_ fieldId) fields
                     , TypeEquation.append allEqs eqs
                     )
             )
@@ -925,21 +902,21 @@ solveLetDeclarations ctx declarations =
         indexOfName =
             indexed
                 |> List.foldl
-                    (\( index, declNode ) accAcrossDecls ->
-                        case Node.value declNode of
+                    (\( index, Node _ declNode ) accAcrossDecls ->
+                        case declNode of
                             LetFunction fn ->
                                 Dict.insert (functionName fn) index accAcrossDecls
 
                             LetDestructuring patternNode _ ->
-                                Elm.Syntax.Pattern.Extra.varNames (Node.value patternNode)
+                                Elm.Syntax.Pattern.Extra.varNames patternNode
                                     |> List.foldl (\name acc -> Dict.insert name index acc)
                                         accAcrossDecls
                     )
                     Dict.empty
 
         hasLetAnnotation : Node LetDeclaration -> Bool
-        hasLetAnnotation declNode =
-            case Node.value declNode of
+        hasLetAnnotation (Node _ decl) =
+            case decl of
                 LetFunction fn ->
                     case fn.signature of
                         Just _ ->
@@ -960,14 +937,14 @@ solveLetDeclarations ctx declarations =
                 Nothing ->
                     False
 
-        bodyOf : Node LetDeclaration -> Expression
-        bodyOf declNode =
-            case Node.value declNode of
+        bodyOf : Node LetDeclaration -> Node Expression
+        bodyOf (Node _ declNode) =
+            case declNode of
                 LetFunction fn ->
-                    Node.value (Node.value fn.declaration).expression
+                    (Node.value fn.declaration).expression
 
                 LetDestructuring _ exprNode ->
-                    Node.value exprNode
+                    exprNode
 
         edges : Int -> List Int
         edges index =
@@ -999,14 +976,14 @@ solveLetDeclarations ctx declarations =
 
         sccs : List (List Int)
         sccs =
-            SCC.stronglyConnectedComponents (List.map Tuple.first indexed) edges
+            SCC.stronglyConnectedComponents Tuple.first indexed edges
 
         inferDestructuring : Node LetDeclaration -> Node Pattern -> Node Expression -> StateM ()
         inferDestructuring declNode patternNode exprNode =
             let
                 boundVars : List VarName
                 boundVars =
-                    Elm.Syntax.Pattern.Extra.varNames (Node.value patternNode)
+                    Elm.Syntax.Pattern.Extra.varNames patternNode
 
                 inferAndUnify : StateM ()
                 inferAndUnify =
@@ -1043,8 +1020,8 @@ solveLetDeclarations ctx declarations =
                                 Nothing ->
                                     ( fns, dests )
 
-                                Just declNode ->
-                                    case Node.value declNode of
+                                Just ((Node _ decl) as declNode) ->
+                                    case decl of
                                         LetFunction fn ->
                                             ( ( declNode, fn ) :: fns, dests )
 
@@ -1067,8 +1044,8 @@ solveLetDeclarations ctx declarations =
                     )
 
         preinstallAnnotated : Node LetDeclaration -> StateM (Maybe ( VarName, Annotated ))
-        preinstallAnnotated declNode =
-            case Node.value declNode of
+        preinstallAnnotated ((Node _ decl) as declNode) =
+            case decl of
                 LetFunction fn ->
                     State.do (annotated ctx fn) <| \maybeAnnotated ->
                     case maybeAnnotated of
@@ -1110,53 +1087,44 @@ solveLetDeclarations ctx declarations =
 
 
 inferPattern : Ctx -> Node Pattern -> StateM Inferred
-inferPattern ctx patternNode =
+inferPattern ctx ((Node _ pattern) as patternNode) =
     State.do (State.idForNode patternNode) <| \patternId ->
     let
-        type_ : MonoType
-        type_ =
-            TypeI.id_ patternId
-
         finish : Equations -> StateM Inferred
         finish eqs =
             State.pure ( patternId, eqs )
     in
-    case Node.value patternNode of
+    case pattern of
         AllPattern ->
             finish TypeEquation.empty
 
         UnitPattern ->
-            finish (TypeEquation.single ( type_, Unit, "Unit pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, Unit, "Unit pattern" ))
 
         CharPattern _ ->
-            finish (TypeEquation.single ( type_, Char, "Char pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, Char, "Char pattern" ))
 
         StringPattern _ ->
-            finish (TypeEquation.single ( type_, String, "String pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, String, "String pattern" ))
 
         IntPattern _ ->
             State.do State.getNextIdAndTick <| \numberId ->
-            finish (TypeEquation.single ( type_, TypeI.number_ numberId, "Int pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, TypeI.number_ numberId, "Int pattern" ))
 
         HexPattern _ ->
             State.do State.getNextIdAndTick <| \numberId ->
-            finish (TypeEquation.single ( type_, TypeI.number_ numberId, "Hex pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, TypeI.number_ numberId, "Hex pattern" ))
 
         FloatPattern _ ->
-            finish (TypeEquation.single ( type_, Float, "Float pattern" ))
+            finish (TypeEquation.single ( TypeI.id_ patternId, Float, "Float pattern" ))
 
         TuplePattern patterns ->
-            let
-                impossiblePattern : StateM Inferred
-                impossiblePattern =
-                    State.error (toError ctx (ImpossiblePattern patternNode))
-            in
             State.do (inferMany (\part -> inferPattern ctx part) patterns) <| \( ids, eqs ) ->
             case ids of
                 [ id1, id2 ] ->
                     finish <|
                         TypeEquation.cons
-                            ( type_
+                            ( TypeI.id_ patternId
                             , Tuple2
                                 (TypeI.id_ id1)
                                 (TypeI.id_ id2)
@@ -1167,7 +1135,7 @@ inferPattern ctx patternNode =
                 [ id1, id2, id3 ] ->
                     finish <|
                         TypeEquation.cons
-                            ( type_
+                            ( TypeI.id_ patternId
                             , Tuple3
                                 (TypeI.id_ id1)
                                 (TypeI.id_ id2)
@@ -1177,7 +1145,7 @@ inferPattern ctx patternNode =
                             eqs
 
                 _ ->
-                    impossiblePattern
+                    State.error (toError ctx (ImpossiblePattern patternNode))
 
         RecordPattern fields ->
             {- If we're pattern matching some record fields, we're mandating that
@@ -1188,10 +1156,10 @@ inferPattern ctx patternNode =
             State.do
                 (fields
                     |> State.foldl
-                        (\fieldNode acc ->
+                        (\((Node _ fieldName) as fieldNode) acc ->
                             State.do (State.idForNode fieldNode) <| \fieldId ->
-                            State.do (State.addBinding (Node.value fieldNode) (TypeI.mono <| TypeI.id_ fieldId)) <| \() ->
-                            State.pure (Dict.insert (Node.value fieldNode) (TypeI.id_ fieldId) acc)
+                            State.do (State.addBinding fieldName (TypeI.mono <| TypeI.id_ fieldId)) <| \() ->
+                            State.pure (Dict.insert fieldName (TypeI.id_ fieldId) acc)
                         )
                         Dict.empty
                 )
@@ -1199,7 +1167,7 @@ inferPattern ctx patternNode =
             State.do State.getNextIdAndTick <| \recordId ->
             finish
                 (TypeEquation.batch
-                    [ ( type_
+                    [ ( TypeI.id_ patternId
                       , ExtensibleRecord
                             { extensionTypevar = TypeI.id_ recordId
                             , fields = fields_
@@ -1217,8 +1185,8 @@ inferPattern ctx patternNode =
                 TypeEquation.append eqs1
                     (TypeEquation.append eqs2
                         (TypeEquation.batch
-                            [ ( type_, List <| TypeI.id_ listItemId, "UnCons pattern: result" )
-                            , ( type_, TypeI.id_ id2, "UnCons pattern: result same as tail" )
+                            [ ( TypeI.id_ patternId, List <| TypeI.id_ listItemId, "UnCons pattern: result" )
+                            , ( TypeI.id_ patternId, TypeI.id_ id2, "UnCons pattern: result same as tail" )
                             , ( TypeI.id_ id1, TypeI.id_ listItemId, "UnCons pattern: head pins list type param" )
                             ]
                         )
@@ -1242,12 +1210,12 @@ inferPattern ctx patternNode =
                             )
                         )
                         (TypeEquation.single
-                            ( type_, List <| TypeI.id_ listItemId, "ListPattern: result" )
+                            ( TypeI.id_ patternId, List <| TypeI.id_ listItemId, "ListPattern: result" )
                         )
                     )
 
         VarPattern var ->
-            State.do (State.addBinding var (TypeI.mono type_)) <| \() ->
+            State.do (State.addBinding var (TypeI.mono (TypeI.id_ patternId))) <| \() ->
             finish TypeEquation.empty
 
         NamedPattern customType args ->
@@ -1260,7 +1228,7 @@ inferPattern ctx patternNode =
                         TypeEquation.cons
                             ( ctorType, functionType argIds resultId, "NamedPattern: constructor is a fn" )
                             (TypeEquation.cons
-                                ( type_, TypeI.id_ resultId, "NamedPattern: result" )
+                                ( TypeI.id_ patternId, TypeI.id_ resultId, "NamedPattern: result" )
                                 eqs
                             )
 
@@ -1273,7 +1241,7 @@ inferPattern ctx patternNode =
                             TypeEquation.cons
                                 ( TypeI.id_ ctorId, functionType argIds resultId, "NamedPattern: kernel ctor is a fn" )
                                 (TypeEquation.cons
-                                    ( type_, TypeI.id_ resultId, "NamedPattern: result" )
+                                    ( TypeI.id_ patternId, TypeI.id_ resultId, "NamedPattern: result" )
                                     eqs
                                 )
 
@@ -1286,22 +1254,22 @@ inferPattern ctx patternNode =
                             TypeEquation.cons
                                 ( ctorType, functionType argIds resultId, "NamedPattern: constructor is a fn" )
                                 (TypeEquation.cons
-                                    ( type_, TypeI.id_ resultId, "NamedPattern: result" )
+                                    ( TypeI.id_ patternId, TypeI.id_ resultId, "NamedPattern: result" )
                                     eqs
                                 )
 
                 Err details ->
                     State.error (toError ctx details)
 
-        AsPattern p1 varNameNode ->
-            State.do (State.addBinding (Node.value varNameNode) (TypeI.mono type_)) <| \() ->
-            State.do (State.aliasNodeId (Node.range varNameNode) patternId) <| \() ->
+        AsPattern p1 (Node varNameRange varName) ->
+            State.do (State.addBinding varName (TypeI.mono (TypeI.id_ patternId))) <| \() ->
+            State.do (State.aliasNodeId varNameRange patternId) <| \() ->
             State.do (inferPattern ctx p1) <| \( id1, eqs1 ) ->
-            finish <| TypeEquation.cons ( type_, TypeI.id_ id1, "AsPattern = inner" ) eqs1
+            finish <| TypeEquation.cons ( TypeI.id_ patternId, TypeI.id_ id1, "AsPattern = inner" ) eqs1
 
         ParenthesizedPattern p1 ->
             State.do (inferPattern ctx p1) <| \( id1, eqs1 ) ->
-            finish <| TypeEquation.cons ( type_, TypeI.id_ id1, "Parenthesized pattern = inner" ) eqs1
+            finish <| TypeEquation.cons ( TypeI.id_ patternId, TypeI.id_ id1, "Parenthesized pattern = inner" ) eqs1
 
 
 

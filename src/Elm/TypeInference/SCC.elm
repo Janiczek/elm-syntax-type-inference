@@ -1,4 +1,7 @@
-module Elm.TypeInference.SCC exposing (stronglyConnectedComponents)
+module Elm.TypeInference.SCC exposing
+    ( stronglyConnectedComponents
+    , stronglyConnectedComponentsFromDictKeys
+    )
 
 {-| Strongly Connected Components (Tarjan's algorithm)
 
@@ -25,7 +28,7 @@ import Set exposing (Set)
 
 Independent declarations each get their own group:
 
-    stronglyConnectedComponents [ "x", "y", "z" ] (\_ -> [])
+    stronglyConnectedComponents identity [ "x", "y", "z" ] (\_ -> [])
     --> [ [ "x" ], [ "y" ], [ "z" ] ]
 
 A dependency chain comes back dependencies-first:
@@ -40,7 +43,7 @@ A dependency chain comes back dependencies-first:
             "x" -> []
             _ -> []
 
-    stronglyConnectedComponents [ "main", "double", "x" ] edges
+    stronglyConnectedComponents identity [ "main", "double", "x" ] edges
     --> [ [ "x" ], [ "double" ], [ "main" ] ]
 
 Mutually recursive bindings must be solved together:
@@ -53,20 +56,36 @@ Mutually recursive bindings must be solved together:
             "isOdd" -> ["isEven"]
             _ -> []
 
-    stronglyConnectedComponents [ "isEven", "isOdd" ] edges
+    stronglyConnectedComponents identity [ "isEven", "isOdd" ] edges
 
 --> [ [ "isOdd", "isEven" ] ]
 
 -}
 stronglyConnectedComponents :
-    List comparable
+    (a -> comparable)
+    -> List a
     -> (comparable -> List comparable)
     -> List (List comparable)
-stronglyConnectedComponents nodes edges =
+stronglyConnectedComponents fn nodes edges =
     let
         finalAcc : Acc comparable
         finalAcc =
-            List.foldl (\node acc -> visit edges node acc) initAcc nodes
+            List.foldl (\node acc -> visit edges (fn node) acc) initAcc nodes
+    in
+    List.reverse finalAcc.sccs
+
+
+{-| Same as `stronglyConnectedComponents` but nodes are the Dict's keys.
+-}
+stronglyConnectedComponentsFromDictKeys :
+    Dict comparable a
+    -> (comparable -> List comparable)
+    -> List (List comparable)
+stronglyConnectedComponentsFromDictKeys nodes edges =
+    let
+        finalAcc : Acc comparable
+        finalAcc =
+            Dict.foldl (\node _ acc -> visit edges node acc) initAcc nodes
     in
     List.reverse finalAcc.sccs
 

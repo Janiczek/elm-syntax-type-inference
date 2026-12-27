@@ -116,7 +116,7 @@ namedGraphNodes graph =
 
 sccOf : NamedGraph -> List (List String)
 sccOf graph =
-    SCC.stronglyConnectedComponents
+    SCC.stronglyConnectedComponents identity
         (namedGraphNodes graph)
         (namedGraphEdges graph)
 
@@ -243,7 +243,7 @@ suite =
                 let
                     sccs : List (List Int)
                     sccs =
-                        SCC.stronglyConnectedComponents
+                        SCC.stronglyConnectedComponents identity
                             (nodesOf graph)
                             (edgesOf graph)
 
@@ -259,7 +259,7 @@ suite =
                 let
                     sccs : List (List Int)
                     sccs =
-                        SCC.stronglyConnectedComponents
+                        SCC.stronglyConnectedComponents identity
                             (nodesOf graph)
                             (edgesOf graph)
 
@@ -297,7 +297,7 @@ suite =
                 let
                     sccs : List (List Int)
                     sccs =
-                        SCC.stronglyConnectedComponents
+                        SCC.stronglyConnectedComponents identity
                             (nodesOf graph)
                             (edgesOf graph)
 
@@ -330,7 +330,7 @@ suite =
                 let
                     sccs : List (List Int)
                     sccs =
-                        SCC.stronglyConnectedComponents
+                        SCC.stronglyConnectedComponents identity
                             (nodesOf graph)
                             (edgesOf graph)
 

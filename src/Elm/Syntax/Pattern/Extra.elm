@@ -1,6 +1,6 @@
 module Elm.Syntax.Pattern.Extra exposing (insertVarNamesIntoSet, varNames)
 
-import Elm.Syntax.Node as Node
+import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Pattern exposing (Pattern(..))
 import Elm.TypeInference.Type exposing (VarName)
 import List.ExtraExtra
@@ -9,8 +9,8 @@ import Set exposing (Set)
 
 {-| Collect vars from a pattern
 -}
-varNames : Pattern -> List VarName
-varNames pattern =
+varNames : Node Pattern -> List VarName
+varNames (Node _ pattern) =
     case pattern of
         VarPattern var ->
             [ var ]
@@ -38,31 +38,31 @@ varNames pattern =
             []
 
         TuplePattern patterns ->
-            List.ExtraExtra.fastConcatMap (\(Node.Node _ part) -> varNames part) patterns
+            List.ExtraExtra.fastConcatMap varNames patterns
 
         RecordPattern fields ->
             List.map Node.value fields
 
         UnConsPattern p1 p2 ->
-            varNames (Node.value p1) ++ varNames (Node.value p2)
+            varNames p1 ++ varNames p2
 
         ListPattern patterns ->
-            List.ExtraExtra.fastConcatMap (\(Node.Node _ element) -> varNames element) patterns
+            List.ExtraExtra.fastConcatMap varNames patterns
 
         NamedPattern _ patterns ->
-            List.ExtraExtra.fastConcatMap (\(Node.Node _ payload) -> varNames payload) patterns
+            List.ExtraExtra.fastConcatMap varNames patterns
 
         AsPattern p1 name ->
-            Node.value name :: varNames (Node.value p1)
+            Node.value name :: varNames p1
 
         ParenthesizedPattern p1 ->
-            varNames (Node.value p1)
+            varNames p1
 
 
 {-| Collect vars from a pattern into a given Set
 -}
-insertVarNamesIntoSet : Pattern -> Set VarName -> Set VarName
-insertVarNamesIntoSet pattern acc =
+insertVarNamesIntoSet : Node Pattern -> Set VarName -> Set VarName
+insertVarNamesIntoSet (Node _ pattern) acc =
     case pattern of
         VarPattern var ->
             Set.insert var acc
@@ -89,34 +89,25 @@ insertVarNamesIntoSet pattern acc =
             acc
 
         TuplePattern patterns ->
-            List.foldl
-                (\(Node.Node _ part) accAcrossParts -> insertVarNamesIntoSet part accAcrossParts)
-                acc
-                patterns
+            List.foldl insertVarNamesIntoSet acc patterns
 
         RecordPattern fields ->
             List.foldl
-                (\(Node.Node _ fieldName) accAcrossFields -> Set.insert fieldName accAcrossFields)
+                (\(Node _ fieldName) accAcrossFields -> Set.insert fieldName accAcrossFields)
                 acc
                 fields
 
         UnConsPattern p1 p2 ->
-            insertVarNamesIntoSet (Node.value p1) (insertVarNamesIntoSet (Node.value p2) acc)
+            insertVarNamesIntoSet p1 (insertVarNamesIntoSet p2 acc)
 
         ListPattern patterns ->
-            List.foldl
-                (\(Node.Node _ element) accAcrossElements -> insertVarNamesIntoSet element accAcrossElements)
-                acc
-                patterns
+            List.foldl insertVarNamesIntoSet acc patterns
 
         NamedPattern _ patterns ->
-            List.foldl
-                (\(Node.Node _ payload) accAcrossPayloads -> insertVarNamesIntoSet payload accAcrossPayloads)
-                acc
-                patterns
+            List.foldl insertVarNamesIntoSet acc patterns
 
-        AsPattern p1 name ->
-            Set.insert (Node.value name) (insertVarNamesIntoSet (Node.value p1) acc)
+        AsPattern p1 (Node _ name) ->
+            Set.insert name (insertVarNamesIntoSet p1 acc)
 
         ParenthesizedPattern p1 ->
-            insertVarNamesIntoSet (Node.value p1) acc
+            insertVarNamesIntoSet p1 acc

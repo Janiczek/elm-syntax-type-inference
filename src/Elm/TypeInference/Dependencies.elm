@@ -23,6 +23,7 @@ import Elm.TypeInference.Type.Internal as TypeI exposing (MonoType(..))
 import Elm.TypeInference.TypeVar as TypeVar
 import Elm.TypeInference.Unify exposing (TypeAlias)
 import Result.Extra
+import Result.ExtraExtra
 
 
 type alias DependencyPackage =
@@ -186,8 +187,11 @@ fromDocsType resolver type_ =
                 Err (ImpossibleDocs type_)
 
             else
-                Result.andThen
-                    (\( package, moduleId ) ->
+                case resolver moduleNameStr of
+                    Err resolverAmbiguity ->
+                        Err (AmbiguousDocsModule resolverAmbiguity)
+
+                    Ok ( package, moduleId ) ->
                         Result.Extra.combineMap (\arg -> fromDocsType resolver arg) args
                             |> Result.map
                                 (\argTypes ->
@@ -203,32 +207,46 @@ fromDocsType resolver type_ =
                                                 , args = argTypes
                                                 }
                                 )
-                    )
-                    (resolver moduleNameStr |> Result.mapError AmbiguousDocsModule)
 
         Elm.Type.Record fields Nothing ->
-            fromDocsFields resolver fields
-                |> Result.map (\fields_ -> Record (Dict.fromList fields_))
+            fromDocsFieldsToDict resolver fields Dict.empty
+                |> Result.map Record
 
         Elm.Type.Record fields (Just rowVar) ->
-            fromDocsFields resolver fields
+            fromDocsFieldsToDict resolver fields Dict.empty
                 |> Result.map
                     (\resolvedFields ->
                         ExtensibleRecord
                             { extensionTypevar = TypeVar (TypeVar.parse rowVar)
-                            , fields = Dict.fromList resolvedFields
+                            , fields = resolvedFields
                             }
                     )
 
 
 fromDocsFields : Resolver -> List ( String, Elm.Type.Type ) -> Result FromDocsTypeError (List ( String, MonoType ))
 fromDocsFields resolver fields =
-    Result.Extra.combineMap
+    Result.ExtraExtra.reverseCombineMap
         (\( name, value ) ->
             fromDocsType resolver value
                 |> Result.map (\valueType -> ( name, valueType ))
         )
         fields
+        []
+
+
+fromDocsFieldsToDict : Resolver -> List ( String, Elm.Type.Type ) -> Dict String MonoType -> Result FromDocsTypeError (Dict String MonoType)
+fromDocsFieldsToDict resolver fields dict =
+    case fields of
+        ( name, value ) :: tail ->
+            case fromDocsType resolver value of
+                Ok valueType ->
+                    fromDocsFieldsToDict resolver tail (Dict.insert name valueType dict)
+
+                Err err ->
+                    Err err
+
+        [] ->
+            Ok dict
 
 
 {-| What registering dependencies contributes: constructor/value types and
@@ -355,10 +373,6 @@ registerModule moduleMapping pkgName resolver mod registered =
 registerUnion : PackageName -> ModuleId -> String -> Resolver -> Elm.Docs.Union -> Registered -> Result ProjectError Registered
 registerUnion pkgName moduleId dottedModuleName resolver union registered =
     let
-        toError : FromDocsTypeError -> ProjectError
-        toError =
-            toProjectError pkgName dottedModuleName union.name
-
         args : List MonoType
         args =
             union.args |> List.map (\argName -> TypeVar (TypeVar.parse argName))
@@ -382,17 +396,17 @@ registerUnion pkgName moduleId dottedModuleName resolver union registered =
     union.tags
         |> Result.Extra.foldlWhileOk
             (\( ctorName, argTypeStrings ) acc ->
-                Result.Extra.combineMap
+                Result.ExtraExtra.reverseCombineMap
                     (\argDocsType -> fromDocsType resolver argDocsType)
                     argTypeStrings
-                    |> Result.mapError toError
+                    []
                     |> Result.map
                         (\argTypes ->
                             let
                                 ctorType : MonoType
                                 ctorType =
                                     argTypes
-                                        |> List.foldr
+                                        |> List.foldl
                                             (\argT ctorAcc ->
                                                 Function
                                                     { from = argT
@@ -408,6 +422,7 @@ registerUnion pkgName moduleId dottedModuleName resolver union registered =
                         )
             )
             registered
+        |> Result.mapError (\err -> toProjectError pkgName dottedModuleName union.name err)
 
 
 {-| A record type definition gets a constructor function as well
@@ -421,28 +436,21 @@ registerAlias :
     -> Registered
     -> Result ProjectError Registered
 registerAlias pkgName moduleId dottedModuleName resolver alias_ registered =
-    let
-        toError : FromDocsTypeError -> ProjectError
-        toError =
-            toProjectError pkgName dottedModuleName alias_.name
-    in
     fromDocsType resolver alias_.tipe
-        |> Result.mapError toError
         |> Result.andThen
             (\aliasMono ->
                 let
-                    withConstructor : Result ProjectError Registered
+                    withConstructor : Result FromDocsTypeError Registered
                     withConstructor =
                         case alias_.tipe of
                             Elm.Type.Record fields Nothing ->
                                 fromDocsFields resolver fields
-                                    |> Result.mapError toError
                                     |> Result.map
                                         (\resolvedFields ->
                                             let
                                                 ctorType : MonoType
                                                 ctorType =
-                                                    List.foldr
+                                                    List.foldl
                                                         (\( _, fieldT ) acc ->
                                                             Function
                                                                 { from = fieldT
@@ -474,3 +482,4 @@ registerAlias pkgName moduleId dottedModuleName resolver alias_ registered =
                             }
                         )
             )
+        |> Result.mapError (\err -> toProjectError pkgName dottedModuleName alias_.name err)

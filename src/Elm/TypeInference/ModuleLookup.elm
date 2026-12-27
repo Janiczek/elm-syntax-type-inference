@@ -24,7 +24,7 @@ import Elm.TypeInference.State as State exposing (StateM)
 import Elm.TypeInference.Type exposing (PackageName, VarName)
 import Elm.TypeInference.Type.Internal exposing (TypeResolver)
 import List.ExtraExtra
-import Result.Extra
+import Result.ExtraExtra
 import Set exposing (Set)
 import String.ExtraExtra
 
@@ -101,16 +101,22 @@ addTypeArities moduleId mod acc =
     let
         arities : Dict VarName Int
         arities =
-            Dict.fromList
-                (List.map (\union -> ( union.name, List.length union.args )) mod.unions
-                    ++ List.map (\alias_ -> ( alias_.name, List.length alias_.args )) mod.aliases
-                )
+            Dict.get moduleId acc
+                |> Maybe.withDefault Dict.empty
+                |> addAritiesForType mod.unions
+                |> addAritiesForType mod.aliases
     in
-    Dict.update moduleId
-        (\existing ->
-            Just (Dict.union arities (Maybe.withDefault Dict.empty existing))
+    Dict.insert moduleId arities acc
+
+
+addAritiesForType : List { a | name : String, args : List b } -> Dict String Int -> Dict String Int
+addAritiesForType types initialDict =
+    List.foldl
+        (\type_ dict ->
+            Dict.insert type_.name (List.length type_.args) dict
         )
-        acc
+        initialDict
+        types
 
 
 addCtorParents : ModuleId -> Elm.Docs.Module -> Dict ModuleId (Dict VarName VarName) -> Dict ModuleId (Dict VarName VarName)
@@ -317,7 +323,7 @@ unqualifiedVarOutsideThisModule :
     -> VarName
     -> Result InferErrorDetails (Maybe ( PackageName, ModuleId ))
 unqualifiedVarOutsideThisModule moduleMapping index modules thisModule varName =
-    Result.Extra.combineMap
+    Result.ExtraExtra.reverseCombineMap
         (\import_ ->
             if ModuleIndex.importCouldExposeValue import_ varName then
                 explicitImportDefinesValue moduleMapping index modules import_ varName
@@ -326,6 +332,7 @@ unqualifiedVarOutsideThisModule moduleMapping index modules thisModule varName =
                 Ok Nothing
         )
         thisModule.imports
+        []
         |> Result.andThen
             (\explicitMaybeMatches ->
                 let
@@ -346,7 +353,7 @@ unqualifiedVarOutsideThisModule moduleMapping index modules thisModule varName =
                                     explicitMatches
 
                                 Just implicitMatch ->
-                                    explicitMatches ++ [ implicitMatch ]
+                                    implicitMatch :: explicitMatches
                         )
             )
         |> Result.andThen
@@ -363,7 +370,7 @@ unqualifiedVarOutsideThisModule moduleMapping index modules thisModule varName =
                             AmbiguousName
                                 { varName = varName
                                 , usedIn = FullModuleName.toModuleName thisModule.moduleName
-                                , possibleModules = List.map (\( _, modId ) -> moduleIdToModuleName moduleMapping modId) many
+                                , possibleModules = List.map (\( _, modId ) -> moduleIdToModuleName moduleMapping modId) (List.reverse many)
                                 }
             )
 
@@ -482,9 +489,10 @@ qualifiedVar moduleMapping index modules thisModule qualifier varName =
                                 singleModulesWithAlias
                         )
             in
-            Result.Extra.combineMap
+            Result.ExtraExtra.reverseCombineMap
                 (\unaliased -> qualifiedModuleDefines moduleMapping index modules unaliased varName)
                 aliasCandidates
+                []
                 |> Result.andThen
                     (\aliasMatches ->
                         case dedupeOwners (List.filterMap identity aliasMatches) of
@@ -513,7 +521,7 @@ qualifiedVar moduleMapping index modules thisModule qualifier varName =
                                     AmbiguousName
                                         { varName = varName
                                         , usedIn = FullModuleName.toModuleName thisModule.moduleName
-                                        , possibleModules = List.map (\( _, modId ) -> moduleIdToModuleName moduleMapping modId) multiple
+                                        , possibleModules = List.map (\( _, modId ) -> moduleIdToModuleName moduleMapping modId) (List.reverse multiple)
                                         }
                     )
 

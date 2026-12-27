@@ -65,7 +65,7 @@ import List.Extra
 import List.ExtraExtra
 import Maybe.Extra
 import RangeLike
-import Result.Extra
+import Result.ExtraExtra
 import Set exposing (Set)
 
 
@@ -102,6 +102,12 @@ type alias LookupTable =
     , pool : Dict String Type
     , naming : Naming
     }
+
+
+type LookupTableState
+    = Uncomputed
+    | Computed LookupTable
+    | LookupTableError InferError
 
 
 {-| Build a [`Project`](#Project) from dependencies and project sources.
@@ -285,8 +291,8 @@ inferNodes nodes (Project p) =
                     cached
 
                 Nothing ->
-                    SCC.stronglyConnectedComponents
-                        (Dict.keys p.modulesById)
+                    SCC.stronglyConnectedComponentsFromDictKeys
+                        p.modulesById
                         (\node -> firstPartyImportsOf p.modulesById node)
 
         newAcc : ProjectAcc
@@ -296,10 +302,7 @@ inferNodes nodes (Project p) =
                     (\component acc ->
                         List.foldl
                             (\id subAcc ->
-                                if not (Set.member id nodes) then
-                                    subAcc
-
-                                else if Dict.member id subAcc.interfaces then
+                                if not (Set.member id nodes) || Dict.member id subAcc.interfaces then
                                     subAcc
 
                                 else
@@ -351,7 +354,7 @@ getType moduleName range proj =
             )
 
         Just m ->
-            lookupRange moduleName range m (ensureInferred m proj)
+            lookupRange range m (ensureInferred m proj)
 
 
 {-| Fully expand the type aliases in a [`Type`](Elm-TypeInference-Type#Type).
@@ -509,7 +512,6 @@ uninferredModuleAliases p m =
     case
         gatherTypeAliases ctx m.file
             |> State.run (State.init p.acc.values)
-            |> Tuple.first
     of
         Ok own ->
             own
@@ -550,56 +552,96 @@ getAllTypes moduleName proj =
                     , Project newP
                     )
 
-                Just (Err err) ->
+                Just (LookupTableError err) ->
                     ( Err err
                     , Project newP
                     )
 
-                Just (Ok tlt) ->
+                Just Uncomputed ->
                     let
-                        folded :
-                            { pairs : List ( Range, Type )
-                            , table : LookupTable
-                            }
-                        folded =
-                            Dict.foldl
-                                (\rangeLike id acc ->
-                                    case Array.get id acc.table.cache |> Maybe.andThen identity of
-                                        Just cached ->
-                                            { pairs = ( RangeLike.toRange rangeLike, cached ) :: acc.pairs
-                                            , table = acc.table
-                                            }
+                        imported : Dict ModuleId ModuleInterface
+                        imported =
+                            m.index.imports
+                                |> List.foldl
+                                    (\import_ inner ->
+                                        case Dict.get import_.moduleId newP.acc.interfaces of
+                                            Just interface ->
+                                                Dict.insert import_.moduleId interface inner
 
-                                        Nothing ->
-                                            let
-                                                ( pubType, newTable ) =
-                                                    resolveIdToPublicType id acc.table
-                                            in
-                                            { pairs = ( RangeLike.toRange rangeLike, pubType ) :: acc.pairs
-                                            , table = newTable
-                                            }
-                                )
-                                { pairs = []
-                                , table = tlt
-                                }
-                                tlt.nodeIds
+                                            Nothing ->
+                                                inner
+                                    )
+                                    Dict.empty
+
+                        ctx : ModuleCtx
+                        ctx =
+                            moduleCtx
+                                newP.currentPackage
+                                newP.depEnv
+                                newP.moduleMapping
+                                newP.acc.values
+                                newP.acc.aliases
+                                imported
+                                m.index
                     in
-                    ( Ok (List.reverse folded.pairs)
-                    , Project
-                        { acc =
-                            { tables = Dict.insert m.key (Ok folded.table) newP.acc.tables
-                            , interfaces = newP.acc.interfaces
-                            , sccsInTopoOrder = newP.acc.sccsInTopoOrder
-                            , values = newP.acc.values
-                            , aliases = newP.acc.aliases
-                            }
-                        , currentPackage = newP.currentPackage
-                        , depEnv = newP.depEnv
-                        , moduleMapping = newP.moduleMapping
-                        , modulesById = newP.modulesById
-                        , importedBy = newP.importedBy
-                        }
+                    case State.run (State.init ctx.values) (moduleLookupTable ctx m.file) of
+                        Err err ->
+                            ( Err err
+                            , insertLookupTableInProject m (LookupTableError err) proj
+                            )
+
+                        Ok tlt ->
+                            let
+                                ( types, finalP ) =
+                                    getAllTypesFromLookupTable m tlt (Project newP)
+                            in
+                            ( Ok types
+                            , finalP
+                            )
+
+                Just (Computed tlt) ->
+                    let
+                        ( types, finalP ) =
+                            getAllTypesFromLookupTable m tlt (Project newP)
+                    in
+                    ( Ok types
+                    , finalP
                     )
+
+
+getAllTypesFromLookupTable : ProjectModule -> LookupTable -> Project -> ( List ( Range, Type ), Project )
+getAllTypesFromLookupTable m tlt proj =
+    let
+        folded :
+            { pairs : List ( Range, Type )
+            , table : LookupTable
+            }
+        folded =
+            Dict.foldl
+                (\rangeLike id acc ->
+                    case Array.get id acc.table.cache |> Maybe.andThen identity of
+                        Just cached ->
+                            { pairs = ( RangeLike.toRange rangeLike, cached ) :: acc.pairs
+                            , table = acc.table
+                            }
+
+                        Nothing ->
+                            let
+                                ( pubType, newTable ) =
+                                    resolveIdToPublicType id acc.table
+                            in
+                            { pairs = ( RangeLike.toRange rangeLike, pubType ) :: acc.pairs
+                            , table = newTable
+                            }
+                )
+                { pairs = []
+                , table = tlt
+                }
+                tlt.nodeIds
+    in
+    ( List.reverse folded.pairs
+    , insertLookupTableInProject m (Computed folded.table) proj
+    )
 
 
 {-| Find a project module by name.
@@ -721,11 +763,8 @@ resolveSingleIdToPublicType id tlt =
         ( monoType0, _, subst1 ) =
             SubstitutionMap.substituteMono tlt.subst (TypeI.id_ id)
 
-        monoType : MonoType
-        monoType =
-            case TypeI.applyPreferredNames (preferredNameFor tlt.subst) (TypeI.mono monoType0) of
-                TypeI.Forall _ named ->
-                    named
+        (TypeI.Forall _ monoType) =
+            TypeI.applyPreferredNames (preferredNameFor tlt.subst) (TypeI.mono monoType0)
 
         key : String
         key =
@@ -771,14 +810,18 @@ namingConfig subst naming =
     , quantifiedByLet = \id -> Dict.get id naming.quantifiedByLet
     , instancesOf =
         \id super ->
-            Dict.get id naming.freshInstances
-                |> Maybe.withDefault []
-                |> Maybe.Extra.combineMap
-                    (\instanceId ->
-                        SubstitutionMap.resolveVar
-                            subst
-                            ( TypeVar.Generated instanceId, super )
-                    )
+            case Dict.get id naming.freshInstances of
+                Just a ->
+                    Maybe.Extra.combineMap
+                        (\instanceId ->
+                            SubstitutionMap.resolveVar
+                                subst
+                                ( TypeVar.Generated instanceId, super )
+                        )
+                        a
+
+                Nothing ->
+                    Just []
     }
 
 
@@ -795,67 +838,129 @@ preferredNameOf subst id super =
 
 {-| Look up one range in an already-inferred project, caching the resolved type.
 -}
-lookupRange : ModuleName -> Range -> ProjectModule -> Project -> ( Result InferError Type, Project )
-lookupRange moduleName range m ((Project p) as proj) =
+lookupRange : Range -> ProjectModule -> Project -> ( Result InferError Type, Project )
+lookupRange range m ((Project p) as proj) =
     case Dict.get m.key p.acc.tables of
         Nothing ->
             ( Err
-                { moduleName = moduleName
+                { moduleName = m.key
                 , declarationNames = []
                 , details = ModuleNotFound
                 }
             , proj
             )
 
-        Just (Err err) ->
+        Just (LookupTableError err) ->
             ( Err err
             , proj
             )
 
-        Just (Ok tlt) ->
+        Just Uncomputed ->
             let
-                rangeLike : RangeLike.RangeLike
-                rangeLike =
-                    RangeLike.fromRange range
+                imported : Dict ModuleId ModuleInterface
+                imported =
+                    m.index.imports
+                        |> List.foldl
+                            (\import_ inner ->
+                                case Dict.get import_.moduleId p.acc.interfaces of
+                                    Just interface ->
+                                        Dict.insert import_.moduleId interface inner
+
+                                    Nothing ->
+                                        inner
+                            )
+                            Dict.empty
+
+                ctx : ModuleCtx
+                ctx =
+                    moduleCtx
+                        p.currentPackage
+                        p.depEnv
+                        p.moduleMapping
+                        p.acc.values
+                        p.acc.aliases
+                        imported
+                        m.index
             in
-            case Dict.get rangeLike tlt.nodeIds of
-                Nothing ->
-                    ( Err
-                        { moduleName = moduleName
-                        , declarationNames = []
-                        , details = RangeNotFound
-                        }
-                    , proj
+            case State.run (State.init ctx.values) (moduleLookupTable ctx m.file) of
+                Err err ->
+                    ( Err err
+                    , insertLookupTableInProject m (LookupTableError err) proj
                     )
 
-                Just id ->
-                    case Array.get id tlt.cache |> Maybe.andThen identity of
-                        Just cached ->
-                            ( Ok cached
-                            , proj
-                            )
+                Ok tlt ->
+                    lookupRangeInTableAndUpdateProject range m tlt proj
 
-                        Nothing ->
-                            let
-                                ( pubType, newTable ) =
-                                    resolveIdToPublicType id tlt
-                            in
-                            ( Ok pubType
-                            , Project
-                                { acc =
-                                    { tables = Dict.insert m.key (Ok newTable) p.acc.tables
-                                    , interfaces = p.acc.interfaces
-                                    , sccsInTopoOrder = p.acc.sccsInTopoOrder
-                                    , values = p.acc.values
-                                    , aliases = p.acc.aliases
-                                    }
-                                , currentPackage = p.currentPackage
-                                , depEnv = p.depEnv
-                                , moduleMapping = p.moduleMapping
-                                , modulesById = p.modulesById
-                                , importedBy = p.importedBy
-                                }
-                            )
+        Just (Computed tlt) ->
+            lookupRangeInTableAndUpdateProject range m tlt proj
+
+
+lookupRangeInTableAndUpdateProject : Range -> ProjectModule -> LookupTable -> Project -> ( Result InferError Type, Project )
+lookupRangeInTableAndUpdateProject range m tlt proj =
+    let
+        ( res, newLookupTable ) =
+            lookupRangeInTable m.key range tlt
+    in
+    case newLookupTable of
+        Nothing ->
+            ( res, proj )
+
+        Just newLookupTable_ ->
+            ( res
+            , insertLookupTableInProject m (Computed newLookupTable_) proj
+            )
+
+
+lookupRangeInTable : ModuleName -> Range -> LookupTable -> ( Result InferError Type, Maybe LookupTable )
+lookupRangeInTable moduleName range tlt =
+    let
+        rangeLike : RangeLike.RangeLike
+        rangeLike =
+            RangeLike.fromRange range
+    in
+    case Dict.get rangeLike tlt.nodeIds of
+        Nothing ->
+            ( Err
+                { moduleName = moduleName
+                , declarationNames = []
+                , details = RangeNotFound
+                }
+            , Nothing
+            )
+
+        Just id ->
+            case Array.get id tlt.cache |> Maybe.andThen identity of
+                Just cached ->
+                    ( Ok cached
+                    , Nothing
+                    )
+
+                Nothing ->
+                    let
+                        ( pubType, newTable ) =
+                            resolveIdToPublicType id tlt
+                    in
+                    ( Ok pubType
+                    , Just newTable
+                    )
+
+
+insertLookupTableInProject : ProjectModule -> LookupTableState -> Project -> Project
+insertLookupTableInProject m table (Project p) =
+    Project
+        { acc =
+            { tables = Dict.insert m.key table p.acc.tables
+            , interfaces = p.acc.interfaces
+            , sccsInTopoOrder = p.acc.sccsInTopoOrder
+            , values = p.acc.values
+            , aliases = p.acc.aliases
+            }
+        , currentPackage = p.currentPackage
+        , depEnv = p.depEnv
+        , moduleMapping = p.moduleMapping
+        , modulesById = p.modulesById
+        , importedBy = p.importedBy
+        }
 
 
 {-| `Array.set` no-ops when the index is out of bounds.
@@ -881,8 +986,8 @@ arraySetGrowing default index value array =
 
 {-| Remove each module (transitively) reachable from the supplied modules.
 -}
-invalidate : Dict ModuleId ProjectModule -> Set ModuleId -> Project -> Project
-invalidate modulesById directlyAffected (Project p) =
+invalidate : Dict ModuleId ProjectModule -> ModuleId -> Project -> Project
+invalidate modulesById moduleId (Project p) =
     let
         affected : Set ModuleId
         affected =
@@ -895,7 +1000,7 @@ invalidate modulesById directlyAffected (Project p) =
                         Nothing ->
                             []
                 )
-                (Set.toList directlyAffected)
+                [ moduleId ]
                 Set.empty
 
         interfaces : Dict ModuleId ModuleInterface
@@ -905,7 +1010,7 @@ invalidate modulesById directlyAffected (Project p) =
         ( valuesWithoutAffected, aliasesWithoutAffected ) =
             affected
                 |> Set.foldl
-                    (\id ( valuesAcc, aliasesAcc ) ->
+                    (\id (( valuesAcc, aliasesAcc ) as acc) ->
                         case Dict.get id p.acc.interfaces of
                             Just interface ->
                                 ( Dict.foldl (\name _ inner -> Dict.remove ( id, "", name ) inner) valuesAcc interface.exposedValues
@@ -913,11 +1018,11 @@ invalidate modulesById directlyAffected (Project p) =
                                 )
 
                             Nothing ->
-                                ( valuesAcc, aliasesAcc )
+                                acc
                     )
                     ( p.acc.values, p.acc.aliases )
 
-        tablesWithoutAffected : Dict ModuleName (Result InferError LookupTable)
+        tablesWithoutAffected : Dict ModuleName LookupTableState
         tablesWithoutAffected =
             affected
                 |> Set.foldl
@@ -1054,7 +1159,7 @@ addFile file (Project p) =
             in
             Ok
                 (invalidate modulesByIdWithFile
-                    (Set.singleton id)
+                    id
                     (Project
                         { moduleMapping = moduleMapping1
                         , modulesById = modulesByIdWithFile
@@ -1104,7 +1209,7 @@ removeFile moduleName ((Project p) as proj) =
                             p.importedBy
             in
             invalidate p.modulesById
-                (Set.singleton id)
+                id
                 (Project
                     { modulesById = modulesByIdWithoutFile
                     , importedBy = importedByWithoutFile
@@ -1340,7 +1445,7 @@ type alias ProjectModule =
 
 
 type alias ProjectAcc =
-    { tables : Dict ModuleName (Result InferError LookupTable)
+    { tables : Dict ModuleName LookupTableState
     , interfaces : Dict ModuleId ModuleInterface
     , sccsInTopoOrder : Maybe (List (List ModuleId))
     , values : Dict GlobalKey TypeI.Type
@@ -1366,7 +1471,7 @@ inferOne currentPackage depEnv moduleMapping m acc =
                     Dict.empty
     in
     case
-        inferModule_
+        inferModuleInterface
             currentPackage
             depEnv
             moduleMapping
@@ -1376,8 +1481,8 @@ inferOne currentPackage depEnv moduleMapping m acc =
             m.index
             m.file
     of
-        Ok { table, interface } ->
-            { tables = Dict.insert m.key (Ok table) acc.tables
+        Ok interface ->
+            { tables = Dict.insert m.key Uncomputed acc.tables
             , interfaces = Dict.insert m.index.moduleId interface acc.interfaces
             , sccsInTopoOrder = acc.sccsInTopoOrder
             , values =
@@ -1389,7 +1494,7 @@ inferOne currentPackage depEnv moduleMapping m acc =
             }
 
         Err err ->
-            { tables = Dict.insert m.key (Err err) acc.tables
+            { tables = Dict.insert m.key (LookupTableError err) acc.tables
             , interfaces =
                 Dict.insert m.index.moduleId
                     { moduleIndex = m.index
@@ -1460,7 +1565,7 @@ moduleCtx currentPackage depEnv moduleMapping values aliases importedInterfaces 
     }
 
 
-inferModule_ :
+inferModuleInterface :
     Maybe PackageName
     -> DependencyEnv
     -> ModuleIds.Mapping
@@ -1469,8 +1574,8 @@ inferModule_ :
     -> Dict ModuleId ModuleInterface
     -> ModuleIndex
     -> File
-    -> Result InferError { table : LookupTable, interface : ModuleInterface }
-inferModule_ currentPackage depEnv moduleMapping values aliases importedInterfaces thisIndex file =
+    -> Result InferError ModuleInterface
+inferModuleInterface currentPackage depEnv moduleMapping values aliases importedInterfaces thisIndex file =
     let
         ctx : ModuleCtx
         ctx =
@@ -1493,28 +1598,35 @@ inferModule_ currentPackage depEnv moduleMapping values aliases importedInterfac
     State.do (registerConstructorsAndPorts ctx file) <| \() ->
     State.do (registerEffectMagic ctx) <| \() ->
     State.do (solveModule ctx typeAliases file) <| \() ->
-    State.do (moduleResult ctx outgoingAliases file) <| \result ->
-    State.pure result
+    State.do (moduleExposedValues ctx) <| \exposedValues ->
+    State.pure
+        { moduleIndex = ctx.thisIndex
+        , exposedValues = exposedValues
+        , ownTypeAliases = outgoingAliases
+        }
     )
         |> State.run (State.init ctx.values)
-        |> Tuple.first
 
 
-moduleResult :
+moduleLookupTable :
     ModuleCtx
-    -> Dict GlobalKey TypeAlias
     -> File
-    ->
-        StateM
-            { table : LookupTable
-            , interface : ModuleInterface
-            }
-moduleResult ctx outgoingAliases file =
+    -> StateM LookupTable
+moduleLookupTable ctx file =
+    State.do (gatherTypeAliases ctx file) <| \outgoingAliases ->
+    let
+        -- `outgoingAliases` are only this module's own (small)
+        typeAliases : Dict GlobalKey TypeAlias
+        typeAliases =
+            Dict.union outgoingAliases ctx.aliases
+    in
+    State.do (registerConstructorsAndPorts ctx file) <| \() ->
+    State.do (registerEffectMagic ctx) <| \() ->
+    State.do (solveModule ctx typeAliases file) <| \() ->
     State.do State.createdIdCount <| \nextId ->
     State.do State.getNodeIds <| \nodeIds ->
     State.do State.getSubst <| \substitutionMap ->
     State.do State.getNaming <| \naming ->
-    State.do State.getGlobalEnv <| \globalEnv ->
     let
         byDeclaration :
             { declOfId : Dict TypeI.Id Int
@@ -1524,7 +1636,27 @@ moduleResult ctx outgoingAliases file =
             groupByDeclaration
                 (List.map (\(Node range _) -> RangeLike.fromRange range) file.declarations)
                 nodeIds
+    in
+    State.pure
+        { nodeIds = nodeIds
+        , declOfId = byDeclaration.declOfId
+        , declIds = byDeclaration.declIds
+        , subst = SubstitutionMap.forLookup substitutionMap
+        , moduleMapping = ctx.moduleMapping
+        , -- We preallocate so `getAllTypes` never needs to grow the array.
+          cache = Array.repeat nextId Nothing
+        , pool = Dict.empty
+        , naming = naming
+        }
 
+
+moduleExposedValues :
+    ModuleCtx
+    -> StateM (Dict VarName TypeI.Type)
+moduleExposedValues ctx =
+    State.do State.getSubst <| \substitutionMap ->
+    State.do State.getGlobalEnv <| \globalEnv ->
+    let
         exposedValues : Dict VarName TypeI.Type
         exposedValues =
             ctx.thisIndex.exposedValues
@@ -1544,24 +1676,7 @@ moduleResult ctx outgoingAliases file =
                     )
                     Dict.empty
     in
-    State.pure
-        { table =
-            { nodeIds = nodeIds
-            , declOfId = byDeclaration.declOfId
-            , declIds = byDeclaration.declIds
-            , subst = SubstitutionMap.forLookup substitutionMap
-            , moduleMapping = ctx.moduleMapping
-            , -- We preallocate so `getAllTypes` never needs to grow the array.
-              cache = Array.repeat nextId Nothing
-            , pool = Dict.empty
-            , naming = naming
-            }
-        , interface =
-            { moduleIndex = ctx.thisIndex
-            , exposedValues = exposedValues
-            , ownTypeAliases = outgoingAliases
-            }
-        }
+    State.pure exposedValues
 
 
 groupByDeclaration :
@@ -1685,7 +1800,7 @@ solveModule ctx typeAliases file =
             topLevelFunctions
                 |> Dict.map
                     (\_ ( _, fn ) ->
-                        Elm.Syntax.Expression.Extra.referencedNames (Node.value (Node.value fn.declaration).expression)
+                        Elm.Syntax.Expression.Extra.referencedNames (Node.value fn.declaration).expression
                             |> List.map
                                 (\( maybeModuleName, varName ) ->
                                     case maybeModuleName of
@@ -1770,7 +1885,7 @@ solveModule ctx typeAliases file =
 
         sccs : List (List VarName)
         sccs =
-            SCC.stronglyConnectedComponents (Dict.keys topLevelFunctions) edges
+            SCC.stronglyConnectedComponentsFromDictKeys topLevelFunctions edges
 
         inferCtx : List VarName -> Infer.Ctx
         inferCtx group =
@@ -1810,19 +1925,6 @@ solveModule ctx typeAliases file =
 
 gatherTypeAliases : ModuleCtx -> File -> StateM (Dict GlobalKey TypeAlias)
 gatherTypeAliases ctx file =
-    let
-        resolver : TypeResolver
-        resolver =
-            ctx.resolver
-
-        moduleName : FullModuleName
-        moduleName =
-            ctx.thisIndex.moduleName
-
-        moduleId : ModuleId
-        moduleId =
-            ctx.thisIndex.moduleId
-    in
     file.declarations
         |> State.foldl
             (\(Node _ declarationNode) accAcrossDeclarations ->
@@ -1831,7 +1933,7 @@ gatherTypeAliases ctx file =
                         let
                             toError : InferErrorDetails -> InferError
                             toError details =
-                                { moduleName = FullModuleName.toModuleName moduleName
+                                { moduleName = FullModuleName.toModuleName ctx.thisIndex.moduleName
                                 , declarationNames = [ Node.value typeAlias.name ]
                                 , details = details
                                 }
@@ -1850,11 +1952,7 @@ gatherTypeAliases ctx file =
                                             )
 
                                     Nothing ->
-                                        case
-                                            typeAlias.typeAnnotation
-                                                |> Node.value
-                                                |> TypeI.fromTypeAnnotation resolver
-                                        of
+                                        case TypeI.fromTypeAnnotation ctx.resolver typeAlias.typeAnnotation of
                                             Err fromTypeAnnotationError ->
                                                 State.error (toError (TypeI.fromTypeAnnotationError fromTypeAnnotationError))
 
@@ -1865,27 +1963,28 @@ gatherTypeAliases ctx file =
                             -- (eg. `type alias Foo = { a : Int }` lets you write `Foo 1`).
                             registerConstructor : MonoType -> StateM ()
                             registerConstructor aliasMono =
-                                case Node.value typeAlias.typeAnnotation of
-                                    TypeAnnotation.Record fields ->
+                                case typeAlias.typeAnnotation of
+                                    Node _ (TypeAnnotation.Record fields) ->
                                         fields
                                             |> State.traverse
-                                                (\(Node _ ( _, Node _ fieldType )) ->
-                                                    case TypeI.fromTypeAnnotation resolver fieldType of
+                                                (\(Node _ ( _, fieldType )) ->
+                                                    case TypeI.fromTypeAnnotation ctx.resolver fieldType of
                                                         Err fromTypeAnnotationError ->
                                                             State.error (toError (TypeI.fromTypeAnnotationError fromTypeAnnotationError))
 
                                                         Ok fieldValueType ->
                                                             State.pure fieldValueType
                                                 )
-                                            |> State.map
-                                                (\fieldTypes ->
-                                                    fieldTypes
-                                                        |> List.foldr (\fieldT acc -> Function { from = fieldT, to = acc }) aliasMono
-                                                )
                                             |> State.andThen
-                                                (\ctorType ->
+                                                (\fieldTypes ->
+                                                    let
+                                                        ctorType : MonoType
+                                                        ctorType =
+                                                            fieldTypes
+                                                                |> List.foldr (\fieldT acc -> Function { from = fieldT, to = acc }) aliasMono
+                                                    in
                                                     State.addGlobalBinding
-                                                        ( moduleId, "", Node.value typeAlias.name )
+                                                        ( ctx.thisIndex.moduleId, "", Node.value typeAlias.name )
                                                         (TypeI.closeOver ctorType)
                                                 )
 
@@ -1896,7 +1995,7 @@ gatherTypeAliases ctx file =
                         State.do (registerConstructor type__) <| \() ->
                         State.pure <|
                             Dict.insert
-                                ( moduleId, "", Node.value typeAlias.name )
+                                ( ctx.thisIndex.moduleId, "", Node.value typeAlias.name )
                                 { args = List.map (\(Node.Node _ generic) -> TypeVar.parse generic) typeAlias.generics
                                 , type_ = type__
                                 }
@@ -1972,9 +2071,8 @@ registerCustomType :
     -> StateM ()
 registerCustomType resolver moduleId moduleName customType =
     let
-        typeName : String
-        typeName =
-            Node.value customType.name
+        (Node _ typeName) =
+            customType.name
 
         toError : InferErrorDetails -> InferError
         toError details =
@@ -2022,9 +2120,10 @@ registerCustomType resolver moduleId moduleName customType =
                         let
                             argTypes : Result FromTypeAnnotationError (List MonoType)
                             argTypes =
-                                arguments
-                                    |> Result.Extra.combineMap
-                                        (\(Node.Node _ arg) -> TypeI.fromTypeAnnotation resolver arg)
+                                Result.ExtraExtra.reverseCombineMap
+                                    (\arg -> TypeI.fromTypeAnnotation resolver arg)
+                                    arguments
+                                    []
                         in
                         case argTypes of
                             Err fromTypeAnnotationError ->
@@ -2034,7 +2133,7 @@ registerCustomType resolver moduleId moduleName customType =
                                 let
                                     ctorType : MonoType
                                     ctorType =
-                                        List.foldr
+                                        List.foldl
                                             (\argT acc ->
                                                 Function
                                                     { from = argT
@@ -2055,7 +2154,7 @@ unboundTypeVar generics annotations =
     let
         declared : Set String
         declared =
-            Set.fromList (List.map Node.value generics)
+            List.foldl (\(Node _ generic) set -> Set.insert generic set) Set.empty generics
     in
     annotations
         |> List.ExtraExtra.fastConcatMap typeVarsInAnnotation
@@ -2098,24 +2197,18 @@ typeVarsInAnnotation annotation =
 
 registerPort : TypeResolver -> ModuleId -> FullModuleName -> Signature -> StateM ()
 registerPort resolver moduleId moduleName sig =
-    sig.typeAnnotation
-        |> Node.value
-        |> TypeI.fromTypeAnnotation resolver
-        |> Result.mapError
-            (\fromTypeAnnotationError ->
-                State.error
-                    { moduleName = FullModuleName.toModuleName moduleName
-                    , declarationNames = [ Node.value sig.name ]
-                    , details = TypeI.fromTypeAnnotationError fromTypeAnnotationError
-                    }
-            )
-        |> Result.map
-            (\t ->
-                State.addGlobalBinding
-                    ( moduleId, "", Node.value sig.name )
-                    (TypeI.closeOver t)
-            )
-        |> Result.Extra.merge
+    case TypeI.fromTypeAnnotation resolver sig.typeAnnotation of
+        Err fromTypeAnnotationError ->
+            State.error
+                { moduleName = FullModuleName.toModuleName moduleName
+                , declarationNames = [ Node.value sig.name ]
+                , details = TypeI.fromTypeAnnotationError fromTypeAnnotationError
+                }
+
+        Ok t ->
+            State.addGlobalBinding
+                ( moduleId, "", Node.value sig.name )
+                (TypeI.closeOver t)
 
 
 {-| Register the magic `command` / `subscription` values for `effect module`s.

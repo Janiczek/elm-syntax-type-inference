@@ -27,7 +27,7 @@ import Elm.Syntax.Import
 import Elm.Syntax.Module as Module
 import Elm.Syntax.ModuleName exposing (ModuleName)
 import Elm.Syntax.ModuleName.Extra as ModuleNameExtra
-import Elm.Syntax.Node as Node
+import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.Pattern.Extra
 import Elm.Syntax.TypeAnnotation as TypeAnnotation
 import Elm.TypeInference.ModuleIds as ModuleIds exposing (ModuleId)
@@ -40,7 +40,6 @@ import String.ExtraExtra
 type alias ModuleIndex =
     { moduleName : FullModuleName
     , moduleId : ModuleId
-    , dottedModuleName : String
     , declaredValues : Set VarName
     , declaredTypes : Set VarName
     , typeArities : Dict VarName Int
@@ -60,7 +59,6 @@ type alias ModuleIndex =
 type alias ImportIndex =
     { moduleName : FullModuleName
     , moduleId : ModuleId
-    , dottedModuleName : String
     , alias_ : Maybe String
     , exposing_ : ExposingIndex
     }
@@ -71,8 +69,6 @@ type ExposingIndex
     | ExposesAll -- import Foo exposing (..)
     | ExposesExplicit
         { values : Set VarName -- import Foo exposing (foo, bar)
-        , types : Set VarName -- import Foo exposing (Foo, Bar(..))
-        , hasOpenedUnion : Bool -- at least one of the exposed types has (..). Used to pre-filter in importCouldExposeValue.
         , openTypes : Set VarName -- import Foo exposing (Bar(..)): the types exposed with (..)
         , opaqueTypes : Set VarName -- import Foo exposing (Foo)
         }
@@ -98,7 +94,7 @@ fromFile moduleMapping file =
         decls : Declarations
         decls =
             List.foldl
-                (\(Node.Node _ declaration) acc -> addDeclaration declaration acc)
+                (\(Node _ declaration) acc -> addDeclaration declaration acc)
                 emptyDeclarations
                 file.declarations
 
@@ -107,20 +103,18 @@ fromFile moduleMapping file =
 
         ( imports, moduleMapping2 ) =
             List.foldl
-                (\importNode ( acc, accModuleMapping ) ->
+                (\(Node _ importNode) ( acc, accModuleMapping ) ->
                     let
                         ( importIndex_, newModuleMapping ) =
-                            importIndex accModuleMapping (Node.value importNode)
+                            importIndex accModuleMapping importNode
                     in
                     ( importIndex_ :: acc, newModuleMapping )
                 )
                 ( [], moduleMapping1 )
                 file.imports
-                |> (\( reversed, finalModuleMapping ) -> ( List.reverse reversed, finalModuleMapping ))
     in
     ( { moduleName = moduleName
       , moduleId = moduleId
-      , dottedModuleName = FullModuleName.toString moduleName
       , declaredValues =
             decls.values
                 |> (\values ->
@@ -146,7 +140,7 @@ fromFile moduleMapping file =
       , unionConstructors = decls.unionConstructors
       , recordAliases = decls.recordAliases
       , infixes = decls.infixes
-      , imports = imports
+      , imports = List.reverse imports
       , importsByAlias = importsByAlias imports
       , unaliasedImports = unaliasedImports imports
       , effectCommand = effectCommand
@@ -231,9 +225,8 @@ addDeclaration decl acc =
 
         AliasDeclaration typeAlias ->
             let
-                name : VarName
-                name =
-                    Node.value typeAlias.name
+                (Node _ name) =
+                    typeAlias.name
 
                 isRecord : Bool
                 isRecord =
@@ -264,13 +257,12 @@ addDeclaration decl acc =
 
         CustomTypeDeclaration customType ->
             let
-                typeName : VarName
-                typeName =
-                    Node.value customType.name
+                (Node _ typeName) =
+                    customType.name
 
                 ctorNames : List VarName
                 ctorNames =
-                    List.map (\ctor -> Node.value (Node.value ctor).name) customType.constructors
+                    List.map (\(Node _ { name }) -> Node.value name) customType.constructors
             in
             { values = List.foldl Set.insert acc.values ctorNames
             , types = Set.insert typeName acc.types
@@ -294,11 +286,10 @@ addDeclaration decl acc =
             , infixes = acc.infixes
             }
 
-        InfixDeclaration infix ->
+        InfixDeclaration infix_ ->
             let
-                operator : VarName
-                operator =
-                    Node.value infix.operator
+                (Node _ operator) =
+                    infix_.operator
             in
             { values = Set.insert operator acc.values
             , types = acc.types
@@ -310,11 +301,11 @@ addDeclaration decl acc =
                     acc.infixes
 
                 else
-                    Dict.insert operator (Node.value infix.function) acc.infixes
+                    Dict.insert operator (Node.value infix_.function) acc.infixes
             }
 
         Destructuring pattern _ ->
-            { values = Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet (Node.value pattern) acc.values
+            { values = Elm.Syntax.Pattern.Extra.insertVarNamesIntoSet pattern acc.values
             , types = acc.types
             , typeArities = acc.typeArities
             , unionConstructors = acc.unionConstructors
@@ -336,8 +327,8 @@ exposedValues exposing_ decls =
         Explicit exposedNodes ->
             exposedNodes
                 |> List.foldl
-                    (\exposedNode acc ->
-                        case Node.value exposedNode of
+                    (\(Node _ exposed) acc ->
+                        case exposed of
                             Exposing.FunctionExpose fn ->
                                 Set.insert fn acc
 
@@ -378,8 +369,8 @@ exposedTypes exposing_ decls =
         Explicit exposedNodes ->
             exposedNodes
                 |> List.foldl
-                    (\exposedNode acc ->
-                        case Node.value exposedNode of
+                    (\(Node _ exposedNode) acc ->
+                        case exposedNode of
                             Exposing.TypeOrAliasExpose name ->
                                 Set.insert name acc
 
@@ -408,63 +399,46 @@ importIndex moduleMapping import_ =
     in
     ( { moduleName = moduleName
       , moduleId = moduleId
-      , dottedModuleName = FullModuleName.toString moduleName
       , alias_ =
-            case Maybe.map Node.value import_.moduleAlias of
-                Just [ single ] ->
+            case import_.moduleAlias of
+                Just (Node _ [ single ]) ->
                     Just single
 
                 _ ->
                     Nothing
       , exposing_ =
-            case Maybe.map Node.value import_.exposingList of
+            case import_.exposingList of
                 Nothing ->
                     ExposesNothing
 
-                Just (All _) ->
+                Just (Node _ (All _)) ->
                     ExposesAll
 
-                Just (Explicit exposedNodes) ->
+                Just (Node _ (Explicit exposedNodes)) ->
                     ExposesExplicit <|
                         List.foldl
-                            (\exposedNode acc ->
-                                case Node.value exposedNode of
+                            (\(Node _ exposedNode) acc ->
+                                case exposedNode of
                                     Exposing.FunctionExpose fn ->
                                         { values = Set.insert fn acc.values
-                                        , types = acc.types
-                                        , hasOpenedUnion = acc.hasOpenedUnion
                                         , openTypes = acc.openTypes
                                         , opaqueTypes = acc.opaqueTypes
                                         }
 
                                     Exposing.InfixExpose op ->
                                         { values = Set.insert op acc.values
-                                        , types = acc.types
-                                        , hasOpenedUnion = acc.hasOpenedUnion
                                         , openTypes = acc.openTypes
                                         , opaqueTypes = acc.opaqueTypes
                                         }
 
                                     Exposing.TypeOrAliasExpose name ->
                                         { values = acc.values
-                                        , types = Set.insert name acc.types
-                                        , hasOpenedUnion = acc.hasOpenedUnion
                                         , openTypes = acc.openTypes
                                         , opaqueTypes = Set.insert name acc.opaqueTypes
                                         }
 
                                     Exposing.TypeExpose exposedType ->
                                         { values = acc.values
-                                        , types = Set.insert exposedType.name acc.types
-                                        , hasOpenedUnion =
-                                            acc.hasOpenedUnion
-                                                || (case exposedType.open of
-                                                        Nothing ->
-                                                            False
-
-                                                        Just _ ->
-                                                            True
-                                                   )
                                         , openTypes =
                                             case exposedType.open of
                                                 Just _ ->
@@ -484,15 +458,11 @@ importIndex moduleMapping import_ =
 
 explicitExposingIndexEmpty :
     { values : Set VarName
-    , types : Set VarName
-    , hasOpenedUnion : Bool
     , openTypes : Set VarName
     , opaqueTypes : Set VarName
     }
 explicitExposingIndexEmpty =
     { values = Set.empty
-    , types = Set.empty
-    , hasOpenedUnion = False
     , openTypes = Set.empty
     , opaqueTypes = Set.empty
     }
@@ -517,7 +487,7 @@ importCouldExposeValue import_ varName =
             Set.member varName e.values
                 || -- The `exposing (Foo(..))` doesn't say what's inside the `..` so we can't say for sure
                    (couldBeConstructorName varName
-                        && (e.hasOpenedUnion || Set.member varName e.opaqueTypes)
+                        && (not (Set.isEmpty e.openTypes) || Set.member varName e.opaqueTypes)
                    )
 
 
@@ -554,13 +524,13 @@ importExposesValue target import_ varName =
                             )
                             e.openTypes
 
-                    viaRecordAlias : Bool
-                    viaRecordAlias =
+                    viaRecordAlias : () -> Bool
+                    viaRecordAlias () =
                         Set.member varName e.opaqueTypes
                             && Set.member varName target.recordAliases
                 in
                 Set.member varName target.exposedValues
-                    && (viaRecordAlias || viaOpenUnion ())
+                    && (viaRecordAlias () || viaOpenUnion ())
 
 
 {-| Does this import's own `exposing` clause name this type?
@@ -575,7 +545,8 @@ importExposesType import_ typeName =
             True
 
         ExposesExplicit e ->
-            Set.member typeName e.types
+            Set.member typeName e.openTypes
+                || Set.member typeName e.opaqueTypes
 
 
 couldBeConstructorName : VarName -> Bool
@@ -591,12 +562,13 @@ importsByAlias imports =
         (\import_ acc ->
             case import_.alias_ of
                 Just alias ->
-                    case Dict.get alias acc of
-                        Just modules ->
-                            Dict.insert alias (modules ++ [ import_.moduleId ]) acc
-
-                        Nothing ->
-                            Dict.insert alias [ import_.moduleId ] acc
+                    let
+                        modules : List ModuleId
+                        modules =
+                            Dict.get alias acc
+                                |> Maybe.withDefault []
+                    in
+                    Dict.insert alias (import_.moduleId :: modules) acc
 
                 Nothing ->
                     acc
@@ -613,7 +585,7 @@ unaliasedImports imports =
         (\import_ acc ->
             case import_.alias_ of
                 Nothing ->
-                    Set.insert import_.dottedModuleName acc
+                    Set.insert (FullModuleName.toString import_.moduleName) acc
 
                 Just _ ->
                     acc

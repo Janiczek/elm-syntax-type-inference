@@ -30,7 +30,7 @@ module Elm.TypeInference.Type.Internal exposing
 import Dict exposing (Dict)
 import Elm.Syntax.FullModuleName as FullModuleName
 import Elm.Syntax.ModuleName exposing (ModuleName)
-import Elm.Syntax.Node as Node exposing (Node)
+import Elm.Syntax.Node as Node exposing (Node(..))
 import Elm.Syntax.TypeAnnotation as TypeAnnotation exposing (TypeAnnotation)
 import Elm.TypeInference.Error.Internal exposing (FromTypeAnnotationError(..))
 import Elm.TypeInference.ImplicitImports as ImplicitImports
@@ -164,7 +164,7 @@ collapseExtensible r1 =
                 Record (Dict.union r1.fields r2Fields)
 
             ExtensibleRecord r2 ->
-                collapseExtensible <|
+                collapseExtensible
                     { extensionTypevar = r2.extensionTypevar
                     , fields = Dict.union r1.fields r2.fields
                     }
@@ -1043,21 +1043,29 @@ type alias Acc =
 
 
 consAt : comparable -> v -> Dict comparable (List v) -> Dict comparable (List v)
-consAt key value =
-    Dict.update key (Maybe.withDefault [] >> (::) value >> Just)
+consAt key value dict =
+    let
+        previousValues : List v
+        previousValues =
+            Dict.get key dict
+                |> Maybe.withDefault []
+    in
+    Dict.insert key (value :: previousValues) dict
 
 
 encloses : Maybe RangeLike -> Maybe RangeLike -> Bool
 encloses outer inner =
-    case ( outer, inner ) of
-        ( Nothing, _ ) ->
+    case outer of
+        Nothing ->
             True
 
-        ( Just _, Nothing ) ->
-            False
+        Just ( outerStart, outerEnd ) ->
+            case inner of
+                Nothing ->
+                    False
 
-        ( Just ( outerStart, outerEnd ), Just ( innerStart, innerEnd ) ) ->
-            outerStart <= innerStart && innerEnd <= outerEnd
+                Just ( innerStart, innerEnd ) ->
+                    outerStart <= innerStart && innerEnd <= outerEnd
 
 
 {-| `name`, `name1`, `name2`, ...
@@ -1153,57 +1161,23 @@ ordToName n =
     go n
 
 
-fromTypeAnnotation : TypeResolver -> TypeAnnotation -> Result FromTypeAnnotationError MonoType
-fromTypeAnnotation resolver typeAnnotation =
-    let
-        f : TypeAnnotation -> Result FromTypeAnnotationError MonoType
-        f annotation =
-            fromTypeAnnotation resolver annotation
-
-        recordBindings :
-            List (Node ( Node String, Node TypeAnnotation ))
-            -> Result FromTypeAnnotationError (Dict VarName MonoType)
-        recordBindings fields =
-            fields
-                |> Result.Extra.foldlWhileOk
-                    (\fieldNode acc ->
-                        let
-                            ( fieldNameNode, annotationNode ) =
-                                Node.value fieldNode
-
-                            type_ : Result FromTypeAnnotationError MonoType
-                            type_ =
-                                f (Node.value annotationNode)
-                        in
-                        type_
-                            |> Result.map (\type__ -> Dict.insert (Node.value fieldNameNode) type__ acc)
-                    )
-                    Dict.empty
-    in
+fromTypeAnnotation : TypeResolver -> Node TypeAnnotation -> Result FromTypeAnnotationError MonoType
+fromTypeAnnotation resolver (Node _ typeAnnotation) =
     case typeAnnotation of
         TypeAnnotation.GenericType name ->
             Ok <| TypeVar (TypeVar.parse name)
 
-        TypeAnnotation.Typed name annotations ->
-            let
-                args : Result FromTypeAnnotationError (List MonoType)
-                args =
-                    annotations
-                        |> Result.Extra.combineMap (\(Node.Node _ arg) -> f arg)
-            in
-            -- Resolve names before collapsing primitives: local or imported
-            -- types can shadow implicit names such as List, Int, and String.
-            args
+        TypeAnnotation.Typed (Node _ ( moduleName, typeName )) annotations ->
+            annotations
+                |> Result.Extra.combineMap (\arg -> fromTypeAnnotation resolver arg)
+                -- Resolve names before collapsing primitives: local or imported
+                -- types can shadow implicit names such as List, Int, and String.
                 |> Result.andThen
-                    (\args_ ->
-                        let
-                            ( moduleName, typeName ) =
-                                Node.value name
-                        in
-                        resolver moduleName typeName (List.length args_)
+                    (\args ->
+                        resolver moduleName typeName (List.length args)
                             |> Result.map
                                 (\( package, moduleId ) ->
-                                    case collapsePrimitive package moduleId typeName args_ of
+                                    case collapsePrimitive package moduleId typeName args of
                                         Just collapsed ->
                                             collapsed
 
@@ -1212,7 +1186,7 @@ fromTypeAnnotation resolver typeAnnotation =
                                                 { package = package
                                                 , moduleId = moduleId
                                                 , name = typeName
-                                                , args = args_
+                                                , args = args
                                                 }
                                 )
                     )
@@ -1222,28 +1196,28 @@ fromTypeAnnotation resolver typeAnnotation =
 
         TypeAnnotation.Tupled [ a, b ] ->
             Result.map2 Tuple2
-                (f (Node.value a))
-                (f (Node.value b))
+                (fromTypeAnnotation resolver a)
+                (fromTypeAnnotation resolver b)
 
         TypeAnnotation.Tupled [ a, b, c ] ->
             Result.map3 Tuple3
-                (f (Node.value a))
-                (f (Node.value b))
-                (f (Node.value c))
+                (fromTypeAnnotation resolver a)
+                (fromTypeAnnotation resolver b)
+                (fromTypeAnnotation resolver c)
 
         TypeAnnotation.Tupled _ ->
             Err (ImpossibleAnnotation typeAnnotation)
 
         TypeAnnotation.Record fields ->
-            recordBindings fields
+            recordBindings resolver fields
                 |> Result.map Record
 
-        TypeAnnotation.GenericRecord name fields ->
-            recordBindings (Node.value fields)
+        TypeAnnotation.GenericRecord (Node _ name) (Node _ fields) ->
+            recordBindings resolver fields
                 |> Result.map
                     (\fields_ ->
                         ExtensibleRecord
-                            { extensionTypevar = TypeVar (TypeVar.parse (Node.value name))
+                            { extensionTypevar = TypeVar (TypeVar.parse name)
                             , fields = fields_
                             }
                     )
@@ -1256,8 +1230,22 @@ fromTypeAnnotation resolver typeAnnotation =
                         , to = to_
                         }
                 )
-                (f (Node.value from))
-                (f (Node.value to))
+                (fromTypeAnnotation resolver from)
+                (fromTypeAnnotation resolver to)
+
+
+recordBindings :
+    TypeResolver
+    -> List (Node ( Node String, Node TypeAnnotation ))
+    -> Result FromTypeAnnotationError (Dict VarName MonoType)
+recordBindings resolver fields =
+    fields
+        |> Result.Extra.foldlWhileOk
+            (\(Node _ ( Node _ fieldName, annotationNode )) acc ->
+                fromTypeAnnotation resolver annotationNode
+                    |> Result.map (\type_ -> Dict.insert fieldName type_ acc)
+            )
+            Dict.empty
 
 
 {-| Convert a type-annotation conversion failure into an inference error.
@@ -1281,14 +1269,11 @@ fromTypeAnnotationError err =
 fromPublicType : ModuleIds.Mapping -> Public.Type -> Maybe MonoType
 fromPublicType moduleMapping publicType =
     let
-        go : Public.Type -> Maybe MonoType
-        go =
-            fromPublicType moduleMapping
 
         goDict : Dict VarName Public.Type -> Maybe (Dict VarName MonoType)
         goDict fields =
             Dict.foldl
-                (\name t acc -> Maybe.map2 (Dict.insert name) (go t) acc)
+                (\name t acc -> Maybe.map2 (Dict.insert name) (fromPublicType moduleMapping t) acc)
                 (Just Dict.empty)
                 fields
     in
@@ -1297,7 +1282,7 @@ fromPublicType moduleMapping publicType =
             Just (TypeVar (TypeVar.parse name))
 
         Public.Function { from, to } ->
-            Maybe.map2 (\f t -> Function { from = f, to = t }) (go from) (go to)
+            Maybe.map2 (\f t -> Function { from = f, to = t }) (fromPublicType moduleMapping from) (fromPublicType moduleMapping to)
 
         Public.Int ->
             Just Int
@@ -1315,16 +1300,16 @@ fromPublicType moduleMapping publicType =
             Just Bool
 
         Public.List inner ->
-            Maybe.map List (go inner)
+            Maybe.map List (fromPublicType moduleMapping inner)
 
         Public.Unit ->
             Just Unit
 
         Public.Tuple2 a b ->
-            Maybe.map2 Tuple2 (go a) (go b)
+            Maybe.map2 Tuple2 (fromPublicType moduleMapping a) (fromPublicType moduleMapping b)
 
         Public.Tuple3 a b c ->
-            Maybe.map3 Tuple3 (go a) (go b) (go c)
+            Maybe.map3 Tuple3 (fromPublicType moduleMapping a) (fromPublicType moduleMapping b) (fromPublicType moduleMapping c)
 
         Public.Record { fields } ->
             Maybe.map Record (goDict fields)
@@ -1352,7 +1337,7 @@ fromPublicType moduleMapping publicType =
                 (FullModuleName.fromModuleName moduleName
                     |> Maybe.andThen (\full -> ModuleIds.getId full moduleMapping)
                 )
-                (List.foldr (\arg acc -> Maybe.map2 (::) (go arg) acc) (Just []) arguments)
+                (List.foldr (\arg acc -> Maybe.map2 (::) (fromPublicType moduleMapping arg) acc) (Just []) arguments)
 
         Public.WebGLShader r ->
             Maybe.map3
@@ -1363,9 +1348,9 @@ fromPublicType moduleMapping publicType =
                         , varyings = varyings
                         }
                 )
-                (go r.attributes)
-                (go r.uniforms)
-                (go r.varyings)
+                (fromPublicType moduleMapping r.attributes)
+                (fromPublicType moduleMapping r.uniforms)
+                (fromPublicType moduleMapping r.varyings)
 
 
 toPublicType : ModuleIds.Mapping -> { alreadyNormalized : Bool } -> MonoType -> Public.Type

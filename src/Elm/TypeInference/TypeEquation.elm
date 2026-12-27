@@ -43,8 +43,8 @@ empty =
 
 
 single : TypeEquation -> Equations
-single eq =
-    One eq
+single =
+    One
 
 
 batch : List TypeEquation -> Equations
@@ -87,7 +87,7 @@ append left right =
 
 toList : Equations -> List TypeEquation
 toList eqns =
-    List.reverse (go [ eqns ] [])
+    go [ eqns ] []
 
 
 go : List Equations -> List TypeEquation -> List TypeEquation
